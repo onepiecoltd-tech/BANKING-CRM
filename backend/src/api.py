@@ -31,6 +31,9 @@ from src.config import settings
 from src.corporate.router import router as corp_router
 from src.corporate.seed import ensure_seed as _corp_seed
 from src.corporate.routers import ALL as _corp_routers
+from src.branch.router import router as branch_router
+from src.branch.ai import router as branch_ai_router
+from src.branch.mcp import router as branch_mcp_router
 from src.accounts.router import router as accounts_router
 from src.accounts.deps import auth_middleware, require_admin
 
@@ -53,6 +56,9 @@ app.add_middleware(
 
 app.middleware("http")(auth_middleware)   # mọi /api/* (trừ health/auth) đều yêu cầu đăng nhập
 app.include_router(accounts_router)
+app.include_router(branch_router)
+app.include_router(branch_ai_router)
+app.include_router(branch_mcp_router)
 app.include_router(corp_router)
 for _r in _corp_routers:
     app.include_router(_r)

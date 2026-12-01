@@ -11,11 +11,13 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WorkspaceRouteImport } from './routes/workspace'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as RetailRouteImport } from './routes/retail'
 import { Route as ReasoningRouteImport } from './routes/reasoning'
 import { Route as OutreachRouteImport } from './routes/outreach'
 import { Route as CustomersRouteImport } from './routes/customers'
 import { Route as ConversationsRouteImport } from './routes/conversations'
 import { Route as CampaignRouteImport } from './routes/campaign'
+import { Route as BranchAiRouteImport } from './routes/branch-ai'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CorpIndexRouteImport } from './routes/corp.index'
@@ -42,6 +44,11 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RetailRoute = RetailRouteImport.update({
+  id: '/retail',
+  path: '/retail',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ReasoningRoute = ReasoningRouteImport.update({
   id: '/reasoning',
   path: '/reasoning',
@@ -65,6 +72,11 @@ const ConversationsRoute = ConversationsRouteImport.update({
 const CampaignRoute = CampaignRouteImport.update({
   id: '/campaign',
   path: '/campaign',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BranchAiRoute = BranchAiRouteImport.update({
+  id: '/branch-ai',
+  path: '/branch-ai',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AnalyticsRoute = AnalyticsRouteImport.update({
@@ -146,11 +158,13 @@ const AdminAssignRoute = AdminAssignRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/branch-ai': typeof BranchAiRoute
   '/campaign': typeof CampaignRoute
   '/conversations': typeof ConversationsRoute
   '/customers': typeof CustomersRoute
   '/outreach': typeof OutreachRoute
   '/reasoning': typeof ReasoningRoute
+  '/retail': typeof RetailRoute
   '/settings': typeof SettingsRoute
   '/workspace': typeof WorkspaceRoute
   '/admin/assign': typeof AdminAssignRoute
@@ -170,11 +184,13 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/branch-ai': typeof BranchAiRoute
   '/campaign': typeof CampaignRoute
   '/conversations': typeof ConversationsRoute
   '/customers': typeof CustomersRoute
   '/outreach': typeof OutreachRoute
   '/reasoning': typeof ReasoningRoute
+  '/retail': typeof RetailRoute
   '/settings': typeof SettingsRoute
   '/workspace': typeof WorkspaceRoute
   '/admin/assign': typeof AdminAssignRoute
@@ -195,11 +211,13 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/branch-ai': typeof BranchAiRoute
   '/campaign': typeof CampaignRoute
   '/conversations': typeof ConversationsRoute
   '/customers': typeof CustomersRoute
   '/outreach': typeof OutreachRoute
   '/reasoning': typeof ReasoningRoute
+  '/retail': typeof RetailRoute
   '/settings': typeof SettingsRoute
   '/workspace': typeof WorkspaceRoute
   '/admin/assign': typeof AdminAssignRoute
@@ -221,11 +239,13 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/analytics'
+    | '/branch-ai'
     | '/campaign'
     | '/conversations'
     | '/customers'
     | '/outreach'
     | '/reasoning'
+    | '/retail'
     | '/settings'
     | '/workspace'
     | '/admin/assign'
@@ -245,11 +265,13 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/analytics'
+    | '/branch-ai'
     | '/campaign'
     | '/conversations'
     | '/customers'
     | '/outreach'
     | '/reasoning'
+    | '/retail'
     | '/settings'
     | '/workspace'
     | '/admin/assign'
@@ -269,11 +291,13 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/analytics'
+    | '/branch-ai'
     | '/campaign'
     | '/conversations'
     | '/customers'
     | '/outreach'
     | '/reasoning'
+    | '/retail'
     | '/settings'
     | '/workspace'
     | '/admin/assign'
@@ -294,11 +318,13 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AnalyticsRoute: typeof AnalyticsRoute
+  BranchAiRoute: typeof BranchAiRoute
   CampaignRoute: typeof CampaignRoute
   ConversationsRoute: typeof ConversationsRoute
   CustomersRoute: typeof CustomersRoute
   OutreachRoute: typeof OutreachRoute
   ReasoningRoute: typeof ReasoningRoute
+  RetailRoute: typeof RetailRoute
   SettingsRoute: typeof SettingsRoute
   WorkspaceRoute: typeof WorkspaceRoute
   AdminAssignRoute: typeof AdminAssignRoute
@@ -330,6 +356,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/retail': {
+      id: '/retail'
+      path: '/retail'
+      fullPath: '/retail'
+      preLoaderRoute: typeof RetailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reasoning': {
@@ -365,6 +398,13 @@ declare module '@tanstack/react-router' {
       path: '/campaign'
       fullPath: '/campaign'
       preLoaderRoute: typeof CampaignRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/branch-ai': {
+      id: '/branch-ai'
+      path: '/branch-ai'
+      fullPath: '/branch-ai'
+      preLoaderRoute: typeof BranchAiRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/analytics': {
@@ -478,11 +518,13 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AnalyticsRoute: AnalyticsRoute,
+  BranchAiRoute: BranchAiRoute,
   CampaignRoute: CampaignRoute,
   ConversationsRoute: ConversationsRoute,
   CustomersRoute: CustomersRoute,
   OutreachRoute: OutreachRoute,
   ReasoningRoute: ReasoningRoute,
+  RetailRoute: RetailRoute,
   SettingsRoute: SettingsRoute,
   WorkspaceRoute: WorkspaceRoute,
   AdminAssignRoute: AdminAssignRoute,

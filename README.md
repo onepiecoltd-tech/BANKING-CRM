@@ -9,6 +9,28 @@
 
 ---
 
+## Văn phòng chi nhánh Craftbyte
+
+Mỗi bản triển khai quản lý một chi nhánh trên cơ sở dữ liệu CRM hiện có. Trang chủ tổng hợp KPI doanh nghiệp và công việc theo quyền tài khoản. Tám phòng nghiệp vụ dùng mã phòng của dự án CTY-TNHH-CRAFTBYTE và mở trực tiếp khách hàng, tín dụng, dịch vụ, nhân sự, tiếp thị, báo cáo hoặc công cụ AI. Font Be Vietnam Pro được đóng gói cùng giấy phép trong frontend/public/fonts.
+
+Dashboard phân biệt việc quá hạn, đến hạn hôm nay, đến hạn trong bảy ngày tiếp theo và việc hoàn thành. Chọn một số liệu để xem các việc tương ứng. Tỷ lệ hoàn thành từng phòng bằng số việc hoàn thành chia cho tổng việc. Phòng chưa có việc hiển thị dấu gạch ngang.
+
+Quản lý giao và điều chuyển việc theo phòng, cán bộ và hạn xử lý. Nhân viên tạo việc cho mình và cập nhật tiến độ việc được giao. Hệ thống kiểm tra phiên bản khi hai người cùng sửa. Trang cá nhân ở `/retail`, doanh nghiệp ở `/corp`, kết nối AI ở `/branch-ai`.
+
+### Chạy bằng Docker Compose
+
+Tại thư mục chứa `docker-compose.yml`, tạo file `.env` riêng với `CRM_SETUP_CODE` ngẫu nhiên trước lần chạy đầu. Các khóa AI là tùy chọn. Chạy `docker compose up -d --build`, mở `http://localhost:1111` và tạo quản trị viên. Dữ liệu nằm trong volume SQLite của CRM. Sử dụng HTTPS cho truy cập từ xa. Xem [hướng dẫn vận hành](DEPLOY.md).
+
+### Kết nối AI
+
+| Chức năng | Cấu hình và phạm vi |
+| --- | --- |
+| CRM gọi máy chủ MCP | Vào **Kết nối AI → MCP**, nhập URL Streamable HTTP, kết nối, chọn công cụ, nhập tham số JSON và bấm **Chạy công cụ**. Trình duyệt gửi trực tiếp yêu cầu không xác thực. Máy chủ ngoài cần cho phép origin của CRM, phương thức POST/GET và các header MCP qua CORS. |
+| Ứng dụng AI gọi CRM | Đặt `BRANCH_PUBLIC_MCP=true` trong môi trường backend. Trong client có hỗ trợ remote MCP, thêm URL HTTPS của CRM với đường dẫn `/api/mcp`, chọn **No authentication**. Hai công cụ công khai là `list_departments` và `find_workspace`. Chúng đọc danh mục tĩnh. Hồ sơ khách, nhân viên, công việc và thao tác ghi vẫn yêu cầu phiên CRM. |
+| API mô hình | Đặt `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` hoặc `GEMINI_API_KEY` trên máy chủ rồi khởi động lại backend. Có thể đặt `OPENAI_MODEL`, `ANTHROPIC_MODEL` và `BRANCH_GEMINI_MODEL` theo model tài khoản được cấp. Chọn nhà cung cấp trong **API mô hình** hoặc trong trợ lý RM doanh nghiệp. |
+
+Trợ lý chi nhánh gửi nội dung người dùng nhập khi bấm gửi. Trợ lý RM doanh nghiệp có thể gửi danh sách khách khớp truy vấn để tóm tắt khi bật tùy chọn LLM. MCP không xác thực áp dụng cho kết nối công cụ. Việc đăng nhập ứng dụng ChatGPT, Claude hoặc Gemini và quyền dùng API do từng nhà cung cấp quản lý.
+
 ## Corporate edition & Vietnamese UI
 
 - **Vietnamese UI** is the default; switch with the `VI / EN` button in the header (reloads the page).

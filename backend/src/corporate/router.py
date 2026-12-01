@@ -14,6 +14,7 @@ from .seed import ensure_seed
 from .access import rm_filter, visible_ids, get_customer_or_403, get_settings, is_admin, rm_accounts, NO_RM
 from src.accounts.deps import current_user, require_admin, client_ip
 from src.accounts.service import audit
+from src.branch.ai import Provider
 
 router = APIRouter(prefix="/api/corp", tags=["corporate"])
 
@@ -406,6 +407,7 @@ def patch_opp(oid: int, body: OppPatch, request: Request, user=Depends(current_u
 
 # ── assistant ────────────────────────────────────────────────────────────────
 class AgentIn(BaseModel):
+    provider: Provider | None = None
     query: str
     use_llm: bool = True
     rm_name: str = "Chuyên viên QHKH"
@@ -452,7 +454,7 @@ def run_agent(body: AgentIn, user=Depends(current_user)):
         answer = agent.template_answer(f, len(matched), shown)
         llm_used, llm_error = False, None
         if body.use_llm and shown:
-            text, err = agent.llm_summary(body.query, f, len(matched), shown)
+            text, err = agent.llm_summary(body.query, f, len(matched), shown, body.provider)
             if text:
                 answer, llm_used = text, True
             llm_error = err

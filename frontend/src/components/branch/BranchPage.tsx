@@ -1,0 +1,251 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import {
+  Banknote,
+  Building2,
+  CalendarDays,
+  CircleCheck,
+  Clock3,
+  BriefcaseBusiness,
+  Cpu,
+  Headset,
+  Landmark,
+  Layers3,
+  Megaphone,
+  Network,
+  Users,
+  Wallet,
+  ScanLine,
+} from "lucide-react";
+import { corp } from "@/lib/corpApi";
+import { readBranch } from "@/lib/branch";
+import { t, fmtNum, getLang } from "@/lib/i18n";
+import { useAuth } from "@/lib/auth";
+import { ErrBox } from "../pages/corp/shared";
+import { Tasks } from "./Tasks";
+import { dateKey, type DeadlineFilter } from "@/lib/deadlines";
+import { DeadlineOverview } from "./DeadlineOverview";
+
+const icons = {
+  khdn: Building2,
+  khcn: Users,
+  credit: Landmark,
+  dvkh: Headset,
+  finance: Banknote,
+  hr: BriefcaseBusiness,
+  mkt: Megaphone,
+  tech: Cpu,
+};
+export function BranchPage() {
+  const { isAdmin, user } = useAuth();
+  const [department, setDepartment] = useState("");
+  const [deadline, setDeadline] = useState<DeadlineFilter>("all");
+  const [boardKey, setBoardKey] = useState(0);
+  const reference = dateKey();
+  function showTasks(filter: DeadlineFilter, dept = "") {
+    setDepartment(dept);
+    setDeadline(filter);
+    setBoardKey((key) => key + 1);
+    document.getElementById("branch-work")?.scrollIntoView({ behavior: "smooth" });
+  }
+  const branch = useQuery({ queryKey: ["branch", user?.id], queryFn: readBranch });
+  const kpi = useQuery({ queryKey: ["corp", "kpis"], queryFn: corp.kpis, staleTime: 60000 });
+  const data = branch.data;
+  if (!data)
+    return (
+      <div role="status">
+        {branch.isError ? (
+          <>
+            <ErrBox error={branch.error} />
+            <button onClick={() => branch.refetch()}>{t("Thử lại", "Retry")}</button>
+          </>
+        ) : (
+          t("Đang tải chi nhánh…", "Loading branch…")
+        )}
+      </div>
+    );
+  const open = data.tasks.filter((w) => w.status !== "done");
+  const late = open.filter((w) => w.due < reference).length;
+  const done = data.tasks.length - open.length;
+  const locale = getLang() === "vi" ? "vi-VN" : "en-GB";
+  const k = kpi.data;
+  const metrics = [
+    {
+      label: t("Khách doanh nghiệp", "Corporate customers"),
+      value: k ? fmtNum(k.total) : "—",
+      icon: Building2,
+      link: "/corp/customers",
+    },
+    {
+      label: t("Dư nợ tín dụng", "Outstanding loans"),
+      value: k ? fmtNum(k.loans_bn, 1) : "—",
+      unit: t("tỷ ₫", "bn VND"),
+      icon: Wallet,
+      link: "/corp/analytics",
+    },
+    {
+      label: t("Cơ hội kinh doanh", "Sales opportunities"),
+      value: k ? fmtNum(k.pipeline_count) : "—",
+      detail: k ? fmtNum(k.pipeline_value_bn, 1) + " " + t("tỷ ₫ dự kiến", "bn VND potential") : "",
+      icon: Layers3,
+      link: "/corp/pipeline",
+    },
+  ];
+  return (
+    <div className="branch-desk">
+      <div className="desk-byline">
+        <span>
+          <span className="desk-brand-dot" />
+          {data.name}
+        </span>
+        <span>
+          <CalendarDays size={15} />
+          {new Date().toLocaleDateString(locale, {
+            weekday: "short",
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+          })}
+        </span>
+      </div>
+      <header className="desk-title">
+        <h1>{t("Điều hành chi nhánh", "Branch operations")}</h1>
+        <p>
+          {isAdmin
+            ? t(
+                "Danh mục khách hàng, tiến độ công việc và hoạt động của các phòng.",
+                "Customer portfolio, work in progress and department operations.",
+              )
+            : t(
+                "Danh mục khách hàng và công việc bạn phụ trách.",
+                "Your assigned customer portfolio and tasks.",
+              )}
+        </p>
+      </header>
+      <div className="desk-summary">
+        <button className="desk-focus text-left" onClick={() => showTasks("open")}>
+          <div>
+            <Clock3 size={19} />
+            {t("Công việc đang mở", "Open tasks")}
+          </div>
+          <strong>{open.length}</strong>
+          <div
+            className="work-ring"
+            aria-hidden="true"
+            style={{
+              background: `conic-gradient(#f6c85f ${data.tasks.length ? (done / data.tasks.length) * 100 : 0}%, #58482b 0)`,
+            }}
+          />
+          <footer>
+            <span>
+              {late} {t("quá hạn", "overdue")}
+            </span>
+            <span>
+              <CircleCheck size={14} />
+              {done} {t("hoàn thành", "complete")}
+            </span>
+          </footer>
+        </button>
+        {metrics.map((m) => (
+          <Link key={m.link} to={m.link} className="desk-metric">
+            <m.icon size={21} />
+            <strong>
+              {m.value}
+              <small>{m.unit}</small>
+            </strong>
+            <span>{m.label}</span>
+            {m.detail && <small>{m.detail}</small>}
+          </Link>
+        ))}
+      </div>
+      {kpi.isError && <ErrBox error={kpi.error} />}
+      <DeadlineOverview tasks={data.tasks} reference={reference} select={showTasks} />
+      <Tasks
+        key={boardKey}
+        data={data}
+        department={department}
+        setDepartment={setDepartment}
+        deadline={deadline}
+        setDeadline={setDeadline}
+        reference={reference}
+      />
+      <section className="desk-panel">
+        <div className="desk-panel-head">
+          <h2>{t("Phòng nghiệp vụ", "Departments")}</h2>
+          <Network size={20} />
+        </div>
+        <div className="dept-table-wrap">
+          <table className="dept-table">
+            <thead>
+              <tr>
+                <th>{t("Phòng nghiệp vụ", "Department")}</th>
+                <th>{t("Chờ xử lý", "To do")}</th>
+                <th>{t("Đang làm", "In progress")}</th>
+                <th>{t("Quá hạn", "Overdue")}</th>
+                <th>{t("Hoàn thành / Tổng", "Done / Total")}</th>
+                <th>{t("Tiến độ", "Completion")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.departments.map((d) => {
+                const Icon = icons[d.code as keyof typeof icons] || ScanLine;
+                const rows = data.tasks.filter((w) => w.department === d.code),
+                  completed = rows.filter((w) => w.status === "done").length;
+                const delayed = rows.filter((w) => w.status !== "done" && w.due < reference).length;
+                const percent = rows.length ? Math.round((completed * 100) / rows.length) : null;
+                return (
+                  <tr key={d.code}>
+                    <th scope="row">
+                      <div className="dept-cell">
+                        <span className="dept-icon">
+                          <Icon size={16} />
+                        </span>
+                        <div>
+                          <button onClick={() => showTasks("all", d.code)}>
+                            {t(d.name, d.english)}
+                          </button>
+                          {(isAdmin || d.code !== "hr") && (
+                            <Link to={d.path} className="dept-link">
+                              {t("Mở nghiệp vụ", "Open workspace")}
+                            </Link>
+                          )}
+                        </div>
+                      </div>
+                    </th>
+                    <td>{rows.filter((w) => w.status === "todo").length}</td>
+                    <td>{rows.filter((w) => w.status === "doing").length}</td>
+                    <td>
+                      <button
+                        className={delayed ? "late" : ""}
+                        aria-label={
+                          t("Việc quá hạn", "Overdue tasks") + " · " + t(d.name, d.english)
+                        }
+                        onClick={() => showTasks("late", d.code)}
+                      >
+                        {delayed}
+                      </button>
+                    </td>
+                    <td>
+                      {completed} / {rows.length}
+                    </td>
+                    <td>
+                      <span className="dept-progress">
+                        <progress
+                          max={100}
+                          value={percent ?? 0}
+                          aria-label={t("Hoàn thành", "Completion") + " · " + t(d.name, d.english)}
+                        />
+                        {percent === null ? "—" : percent + "%"}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}

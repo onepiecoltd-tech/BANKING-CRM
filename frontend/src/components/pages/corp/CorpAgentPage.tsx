@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Sparkles, Loader2, Copy, Check, Play } from "lucide-react";
 import { corp, type AgentResult } from "@/lib/corpApi";
+import { providerNames, readConnections, type Provider } from "@/lib/branch";
 import { t, fmtBn, getLang } from "@/lib/i18n";
 import { PageHeader, Card, TierBadge, FlagBadge, copyText, CHANNEL_LABEL, LANG_LABEL } from "./shared";
 
@@ -24,9 +25,11 @@ const EXAMPLES_EN = [
 export function CorpAgentPage() {
   const [query, setQuery] = useState("");
   const [useLlm, setUseLlm] = useState(true);
+  const [provider,setProvider] = useState<Provider | "">("");
+  const cfg = useQuery({queryKey:["branch-ai"],queryFn:readConnections});
   const [copied, setCopied] = useState<number | null>(null);
   const run = useMutation({
-    mutationFn: (q: string) => corp.agent({ query: q, use_llm: useLlm, rm_name: (() => { try { return localStorage.getItem("corp-rm-name") || undefined; } catch { return undefined; } })() }),
+    mutationFn: (q: string) => corp.agent({ provider:provider || undefined, query: q, use_llm: useLlm, rm_name: (() => { try { return localStorage.getItem("corp-rm-name") || undefined; } catch { return undefined; } })() }),
   });
   const res: AgentResult | undefined = run.data;
   const submit = (q?: string) => { const v = (q ?? query).trim(); if (v) { setQuery(v); run.mutate(v); } };
@@ -50,6 +53,9 @@ export function CorpAgentPage() {
           <label className="text-xs flex items-center gap-2 text-muted-foreground cursor-pointer">
             <input type="checkbox" checked={useLlm} onChange={(e) => setUseLlm(e.target.checked)} />{t("Dùng LLM để tóm tắt (cần API key trong .env)", "Use LLM for the summary (needs API key in .env)")}
           </label>
+          {useLlm && <label className="text-sm">{t("Nhà cung cấp","Provider")} <select value={provider} disabled={run.isPending} onChange={e=>setProvider(e.target.value as Provider | "")}>
+            <option value="">{t("Mặc định máy chủ","Server default")}</option>{Object.entries(providerNames).map(([id,label])=><option key={id} value={id} disabled={!cfg.data?.providers[id as Provider].configured}>{label}</option>)}
+          </select></label>}
           <span className="text-[10px] text-muted-foreground ml-auto">Ctrl+Enter</span>
         </div>
         <div className="mt-3 flex flex-wrap gap-2">

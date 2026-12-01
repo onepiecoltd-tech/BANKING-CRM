@@ -6,7 +6,7 @@ from starlette.responses import JSONResponse
 from .service import user_from_token, AuthUser
 
 # Các đường dẫn không cần đăng nhập
-PUBLIC_PATHS = {"/api/health", "/api/auth/status", "/api/auth/setup", "/api/auth/login"}
+PUBLIC_PATHS = {"/api/mcp", "/api/health", "/api/auth/status", "/api/auth/setup", "/api/auth/login"}
 # Dịch vụ nội bộ (WhatsApp service / webhook) — chỉ chấp nhận từ máy cục bộ nếu không có token
 LOOPBACK_ONLY = ("/api/outreach/twilio-webhook", "/api/outreach/reply")
 

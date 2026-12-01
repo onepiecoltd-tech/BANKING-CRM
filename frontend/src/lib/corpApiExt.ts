@@ -13,7 +13,7 @@ const qs = (p: Record<string, string | number | boolean | undefined | null>) => 
   return s ? `?${s}` : "";
 };
 // các endpoint ngoài /api/corp
-async function raw<T>(path: string, init?: RequestInit): Promise<T> {
+export async function raw<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
