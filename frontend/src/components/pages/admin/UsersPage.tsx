@@ -41,7 +41,6 @@ function UsersInner() {
     <div className="space-y-6">
       <PageHeader
         title={t("Người dùng & phân quyền", "Users & roles")}
-        subtitle={t("Quản lý (Admin) tạo tài khoản cho cán bộ nhân viên. Nhân viên chỉ thấy và nhập khách hàng của chính mình; Admin thấy toàn bộ và có quyền duyệt, cài đặt, xóa.", "Admins create accounts for staff. Staff only see and enter their own customers; admins see everything and can approve, configure and delete.")}
         right={<Btn kind="primary" onClick={() => setCreating(true)}><UserPlus className="w-3.5 h-3.5" /> {t("Thêm người dùng", "Add user")}</Btn>}
       />
 

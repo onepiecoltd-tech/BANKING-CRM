@@ -11,7 +11,6 @@ export function CorpReasoningPage() {
     <div className="space-y-5">
       <PageHeader
         title={t("Lập luận & truy vết", "Reasoning & trace")}
-        subtitle={t("Xem hệ thống chấm điểm và đề xuất dựa trên dữ liệu nào, luật nào kích hoạt, và lịch sử từng lần trợ lý AI chạy — để cán bộ kiểm chứng được mọi gợi ý.", "See what data and rules drive each score and recommendation, and the history of every AI assistant run — so every suggestion can be verified.")}
       />
       <div className="flex gap-1 border-b border-border">
         {([["customer", t("Giải thích theo khách hàng", "Explain a customer"), Network], ["runs", t("Nhật ký trợ lý AI", "AI assistant log"), History]] as const).map(([k, l, Icon]) => (

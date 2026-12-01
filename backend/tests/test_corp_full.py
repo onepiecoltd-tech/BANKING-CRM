@@ -339,6 +339,49 @@ def main():
         check("gán KH chưa phân công", r.status_code == 200 and r.json()["moved"] == 2 and r.json()["from"][0]["rm_name"] == "", r.text)
         check("hết KH chưa phân công", c.get(A, headers=H(adm)).json()["unassigned"]["total"] == 0)
 
+        # ── tra cứu MST (kết quả do tiện ích Cốc Cốc gửi lên) ──
+        LK = "/api/corp/lookup"
+        nb = {"name": "Công ty TNHH Tra Cứu", "tax_code": "0313277810", "ownership": "FDI", "industry": "Cơ khí chế tạo", "province": "TP. Hồ Chí Minh",
+              "employees": 9000, "preferred_language": "vi"}
+        lid = c.post("/api/corp/customers", headers=H(stf), json=nb).json()["customer_id"]
+        pend = c.get(f"{LK}/pending?limit=500", headers=H(stf)).json()
+        check("danh sách cần tra có KH mới", any(x["customer_id"] == lid for x in pend), pend[:2])
+        mine_ids = {m["customer_id"] for m in c.get("/api/corp/customers?limit=500", headers=H(stf)).json()["items"]}
+        check("NV không thấy KH người khác trong danh sách tra", all(x["customer_id"] in mine_ids for x in pend))
+        good = {"status": "matched", "taxCode": "0313277810", "name": "CÔNG TY TNHH TRA CỨU", "representative": "SONG JUNHO",
+                "address": "Lô HT-2-1, TP Hồ Chí Minh", "operatingStatus": "Đang hoạt động", "phone": "08 62859450",
+                "sourceURL": "https://masothue.com/0313277810-cong-ty-tnhh-tra-cuu"}
+        r = c.post(f"{LK}/{lid}/result", headers=H(stf), json={**good, "taxCode": "0300000001"})
+        check("sai MST thì bỏ kết quả", r.json()["status"] == "not_found" and "MST" in r.json()["message"], r.text)
+        r = c.post(f"{LK}/{lid}/result", headers=H(stf), json={**good, "sourceURL": "https://evil.example/0313277810-x"})
+        check("URL nguồn lạ thì bỏ", r.json()["status"] == "not_found", r.text)
+        r = c.post(f"{LK}/{lid}/result", headers=H(stf), json={**good, "name": "CÔNG TY KHÁC HẲN"})
+        check("tên khác thì bỏ", r.json()["status"] == "not_found", r.text)
+        r = c.post(f"{LK}/{lid}/result", headers=H(stf), json=good)
+        cu = c.get(f"/api/corp/customers/{lid}", headers=H(stf)).json()["customer"]
+        check("khớp → điền người đại diện + SĐT", r.json()["status"] == "matched" and cu["contact_name"] == "SONG JUNHO" and cu["contact_phone"] == "0862859450"
+              and cu["contact_title"] == "GD", (r.text, cu))
+        check("đã khớp thì rời danh sách cần tra", all(x["customer_id"] != lid for x in c.get(f"{LK}/pending?limit=500", headers=H(stf)).json()))
+        c.put(f"/api/corp/customers/{lid}", headers=H(stf), json={**nb, "contact_name": "Trần B", "contact_phone": "0901111222"})
+        c.post(f"{LK}/{lid}/result", headers=H(stf), json=good)
+        cu = c.get(f"/api/corp/customers/{lid}", headers=H(stf)).json()["customer"]
+        check("không ghi đè dữ liệu đã nhập", cu["contact_name"] == "Trần B" and cu["contact_phone"] == "0901111222", cu)
+        check("có người liên hệ (chưa SĐT) thì không bị tra lại", all(x["customer_id"] != lid for x in c.get(f"{LK}/pending?limit=500", headers=H(stf)).json()))
+        c.put(f"/api/corp/customers/{lid}", headers=H(stf), json={**nb, "contact_name": "", "contact_phone": ""})
+        nf = c.post(f"{LK}/{lid}/result", headers=H(stf), json={"status": "not_found", "taxCode": "0313277810"})
+        check("đã tra không thấy thì không tra lại", all(x["customer_id"] != lid for x in c.get(f"{LK}/pending?limit=500", headers=H(stf)).json()), nf.text)
+        c.put(f"/api/corp/customers/{lid}", headers=H(stf), json={**nb, "contact_name": "", "contact_phone": ""})
+        l_all = c.get("/api/corp/customers?limit=500", headers=H(stf)).json()
+        l_none = c.get("/api/corp/customers?limit=500&contact=none", headers=H(stf)).json()
+        check("lọc chưa có đầu mối", any(x["customer_id"] == lid for x in l_none["items"]) and all(not x["contact_name"] for x in l_none["items"]) and l_none["total"] < l_all["total"], (l_none["total"], l_all["total"]))
+        ex = c.get("/api/corp/customers/export?contact=none", headers=H(stf))
+        from openpyxl import load_workbook
+        wsx = load_workbook(io.BytesIO(ex.content)).active
+        check("xuất Excel đúng bộ lọc", ex.status_code == 200 and wsx.max_row - 1 == l_none["total"] and wsx.cell(1, 2).value == "Tên doanh nghiệp", (ex.status_code, wsx.max_row))
+        check("xuất Excel chỉ KH được xem", {wsx.cell(r, 1).value for r in range(2, wsx.max_row + 1)} <= mine_ids)
+        oth = next(x for x in c.get("/api/corp/customers?limit=500", headers=H(adm)).json()["items"] if x["customer_id"] not in mine_ids)
+        check("NV không gửi kết quả cho KH người khác", c.post(f"{LK}/{oth['customer_id']}/result", headers=H(stf), json=good).status_code == 403)
+
         # ── dọn dữ liệu mô phỏng & rác ──
         CL = "/api/corp/admin/cleanup"
         check("chưa đăng nhập không xem được kế hoạch dọn", c.get(CL).status_code == 401)

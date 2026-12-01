@@ -36,7 +36,6 @@ export function CorpAgentPage() {
     <div className="space-y-5">
       <PageHeader
         title={t("Trợ lý AI cho RM doanh nghiệp", "Corporate RM AI assistant")}
-        subtitle={t("Hỏi bằng tiếng Việt, Anh hoặc Trung. Trợ lý lọc danh mục, xếp hạng theo cơ hội/cảnh báo và soạn sẵn nội dung tiếp cận.", "Ask in Vietnamese, English or Chinese. The assistant filters the portfolio, ranks by opportunity/alert and drafts outreach.")}
       />
 
       <Card>

@@ -78,7 +78,6 @@ export function CorpImportPage() {
     <div className="space-y-6">
       <PageHeader
         title={t("Import dữ liệu khách hàng doanh nghiệp", "Corporate data import")}
-        subtitle={t("Nhập từ Excel (.xlsx), CSV, PDF hoặc ảnh/PDF scan (OCR). Hệ thống tự nhận cột, bạn kiểm tra trước khi ghi vào dữ liệu.", "Import from Excel, CSV, PDF or scanned PDF/image (OCR). Columns are auto-detected; review before anything is written.")}
         right={<Link to="/corp/customers"><Btn>{t("← Danh sách khách hàng", "← Customers")}</Btn></Link>}
       />
 
@@ -130,10 +129,6 @@ export function CorpImportPage() {
           </div>
           {upload.isPending && <Spinner />}
           <div className="mt-3"><ErrBox error={upload.error} /></div>
-          <p className="text-[11px] text-muted-foreground mt-3">
-            {t("OCR đọc tốt tiếng Việt/Anh/Trung nếu máy đã cài Tesseract; hoặc quản lý bật 'OCR đám mây' trong Cài đặt (gửi nội dung file lên Google Gemini). Kết quả OCR luôn cần được kiểm tra lại ở bước 2.",
-              "OCR handles Vietnamese/English/Chinese when Tesseract is installed, or an admin can enable cloud OCR in Settings (file content is sent to Google Gemini). OCR output should always be reviewed in step 2.")}
-          </p>
         </Card>
       )}
 

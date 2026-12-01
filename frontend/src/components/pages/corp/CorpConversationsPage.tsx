@@ -33,7 +33,6 @@ export function CorpConversationsPage({ customerId }: { customerId?: string }) {
     <div className="space-y-4">
       <PageHeader
         title={t("Hội thoại khách hàng doanh nghiệp", "Corporate conversations")}
-        subtitle={t("Ghi nhận khách phản hồi → hệ thống phân loại ý định (Việt/Anh/Trung) và gợi ý câu trả lời. Gửi tin qua Zalo/Email/điện thoại rồi ghi lại tại đây.", "Log customer replies → the system classifies intent (VI/EN/ZH) and suggests a response. Send via Zalo/email/phone and record it here.")}
         right={
           <Btn onClick={() => setShowFollow((v) => !v)}>
             <BellRing className="w-3.5 h-3.5" /> {t("Cần theo dõi", "Follow-ups due")}

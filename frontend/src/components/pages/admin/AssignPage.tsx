@@ -51,7 +51,6 @@ function Inner() {
     <div className="space-y-6">
       <PageHeader
         title={t("Phân công khách hàng ↔ CBBH", "Assign customers ↔ RMs")}
-        subtitle={t("CBBH (cán bộ bán hàng) chỉ thấy khách hàng đang gán cho tên của mình. Gán lại có hiệu lực ngay và được ghi vào nhật ký thao tác.", "Each RM only sees customers assigned to their name. Reassignment is immediate and audited.")}
       />
       {done && <div className="text-sm rounded-lg bg-success/10 text-success px-3 py-2">{done}</div>}
       <ErrBox error={sum.error} />
@@ -113,11 +112,9 @@ function Inner() {
                 </tbody>
               </table>
             </div>
-            <p className="text-[11px] text-muted-foreground mt-3">{t("Muốn chuyển từng khách hoặc chọn nhiều khách: vào Khách hàng, tick ô chọn rồi bấm “Gán cho CBBH”.", "To move individual customers, tick them on the Customers page and use “Assign to RM”.")}</p>
           </Card>
 
           <Card title={t("Gán theo điều kiện", "Assign by criteria")}>
-            <p className="text-xs text-muted-foreground mb-3">{t("Ví dụ: toàn bộ KH mới ở Bình Dương gán cho một CBBH. Chọn ít nhất một điều kiện, hệ thống đếm số khách khớp rồi bạn xem trước và xác nhận.", "Example: all new customers in Binh Duong to one RM. Pick at least one criterion; you can preview before confirming.")}</p>
             <div className="flex flex-wrap gap-2 items-center">
               <input className={`${inputCls} w-52`} placeholder={t("Tên DN, MST, mã KH…", "Name, tax code, ID…")} value={flt.q} onChange={(e) => setF("q")(e.target.value)} />
               <Sel value={flt.rm} onChange={setF("rm")} ph={t("Đang thuộc (tất cả)", "Currently with (any)")} opts={[{ v: NO_RM, l: t("(Chưa phân công)", "(Unassigned)") }, ...(meta?.rm_names ?? []).map((x) => ({ v: x, l: x }))]} />

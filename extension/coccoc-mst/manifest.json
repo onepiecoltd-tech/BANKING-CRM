@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "BankRM CRM – Tra cứu MST",
+  "version": "1.0.0",
+  "description": "Tra người đại diện, địa chỉ, tình trạng, SĐT công khai theo MST cho BankRM CRM. Chạy trong Cốc Cốc của bạn, tuần tự, dừng khi nguồn chặn.",
+  "permissions": ["tabs", "scripting", "storage", "webRequest"],
+  "host_permissions": [
+    "https://coccoc.com/*", "https://*.coccoc.com/*",
+    "https://masothue.com/*", "https://www.masothue.com/*",
+    "https://tracuumasothue.com/*", "https://www.tracuumasothue.com/*",
+    "https://yellowpages.vn/*", "https://www.yellowpages.vn/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["http://127.0.0.1/*", "http://localhost/*", "http://103.226.250.21/*", "http://crm.craftbyte.asia/*", "https://crm.craftbyte.asia/*"],
+      "js": ["crm-bridge.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

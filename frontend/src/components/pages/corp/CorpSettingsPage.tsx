@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, XCircle, Trash2, Download, ShieldAlert } from "lucide-react";
 import { corpX, type CorpSettings } from "@/lib/corpApiExt";
 import { useAuth } from "@/lib/auth";
 import { t } from "@/lib/i18n";
+import { extensionAvailable, extLookup, NO_EXTENSION_MSG } from "@/lib/mstExtension";
 import { PageHeader, Card, Btn, ErrBox, Spinner, Stat, inputCls } from "./shared";
 
 function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
@@ -60,7 +61,7 @@ function SettingsInner() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t("Quản trị & Cài đặt (Doanh nghiệp)", "Admin & settings (Corporate)")} subtitle={t("Chỉ Admin được xem và chỉnh. Mọi thay đổi được ghi vào nhật ký thao tác.", "Admin only. Every change is written to the audit log.")} />
+      <PageHeader title={t("Quản trị & Cài đặt (Doanh nghiệp)", "Admin & settings (Corporate)")} />
       <ErrBox error={error} />
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
@@ -90,14 +91,11 @@ function SettingsInner() {
         <Card title={t("Phân quyền nhập liệu & AI", "Data entry & AI")}>
           <div className="space-y-4">
             <Toggle on={!!f.import_requires_approval} onChange={(v) => set("import_requires_approval", v)}
-              label={t("Lô import của nhân viên phải được quản lý duyệt", "Staff imports need admin approval")}
-              hint={t("Bật: dữ liệu chỉ vào hệ thống sau khi Admin bấm Duyệt. Tắt: nhân viên nhập trực tiếp (vẫn chỉ cho khách hàng của mình).", "On: data is applied only after an admin approves. Off: staff import directly (still limited to own customers).")} />
+              label={t("Lô import của nhân viên phải được quản lý duyệt", "Staff imports need admin approval")} />
             <Toggle on={!!f.allow_cloud_ocr} onChange={(v) => set("allow_cloud_ocr", v)}
-              label={t("Cho phép OCR đám mây (Google Gemini)", "Allow cloud OCR (Google Gemini)")}
-              hint={t("Chỉ bật khi chính sách bảo mật của ngân hàng cho phép gửi nội dung file ra ngoài. Mặc định tắt — OCR chạy trên máy bằng Tesseract.", "Enable only if bank policy allows sending file content externally. Off by default — OCR runs locally with Tesseract.")} />
+              label={t("Cho phép OCR đám mây (Google Gemini)", "Allow cloud OCR (Google Gemini)")} />
             <Toggle on={!!f.llm_enabled} onChange={(v) => set("llm_enabled", v)}
-              label={t("Cho phép dùng mô hình ngôn ngữ (trợ lý AI, gợi ý trả lời)", "Allow language-model features (AI assistant, reply suggestions)")}
-              hint={t("Tắt: hệ thống dùng luật & mẫu có sẵn, không gửi dữ liệu khách hàng ra ngoài.", "Off: rule-based templates only; no customer data leaves the machine.")} />
+              label={t("Cho phép dùng mô hình ngôn ngữ (trợ lý AI, gợi ý trả lời)", "Allow language-model features (AI assistant, reply suggestions)")} />
           </div>
         </Card>
       </div>
@@ -114,15 +112,9 @@ function SettingsInner() {
           <Row label={t("Khóa Gemini (.env)", "Gemini key (.env)")} ok={!!sys.has_gemini_key} text={sys.has_gemini_key ? t("Có", "Present") : t("Chưa có", "Missing")} />
           <Row label={t("Mô hình ngôn ngữ", "LLM backend")} text={sys.llm_backend ?? "—"} />
           <Row label={t("Kênh gửi tin", "Message sender")} text={sys.sender_backend ?? "—"} />
-          <p className="text-[11px] text-muted-foreground mt-3">{t("Để cài Tesseract trên Windows: tải bản UB-Mannheim, chọn thêm ngôn ngữ Vietnamese & Chinese (Simplified).", "To install Tesseract on Windows: use the UB-Mannheim build and add the Vietnamese & Chinese (Simplified) language data.")}</p>
         </Card>
 
         <Card title={t("Sao lưu dữ liệu", "Data backup")}>
-          <p className="text-sm text-muted-foreground">
-            {sys.backup_auto
-              ? t("Máy chủ tự sao lưu mỗi ngày và giữ các bản gần nhất. Hãy tải thêm một bản về máy/ổ cứng ngoài định kỳ để phòng sự cố máy chủ.", "The server backs up daily and keeps recent copies. Also download a copy to your own device periodically in case the server fails.")
-              : t("Máy chủ chưa bật sao lưu tự động (chạy trên máy cá nhân). Hãy tải bản sao lưu định kỳ.", "Automatic backup is off (running on a personal machine). Download backups regularly.")}
-          </p>
           <div className="mt-2 text-xs text-muted-foreground">
             {sys.backup ? t(`Bản gần nhất: ${sys.backup.at.replace("T", " ")} — ${(sys.backup.bytes / 1048576).toFixed(1)} MB (${sys.backup.count} bản đang giữ)`, `Latest: ${sys.backup.at.replace("T", " ")} — ${(sys.backup.bytes / 1048576).toFixed(1)} MB (${sys.backup.count} kept)`) : t("Chưa có bản sao lưu tự động nào.", "No automatic backup yet.")}
           </div>
@@ -145,41 +137,61 @@ function SettingsInner() {
 
 const GROUPS = [
   { key: "retail" as const, vi: "Khách hàng cá nhân mô phỏng", en: "Simulated retail customers",
-    hint: ["Toàn bộ khách hàng cá nhân mẫu cùng giao dịch, tương tác, định danh, đồng ý, danh sách chặn.", "All sample retail customers with their transactions, interactions, identities, consents and suppressions."],
     rows: [["customers", "Khách hàng", "Customers"], ["transactions", "Giao dịch", "Transactions"], ["interactions", "Tương tác/ghi chú", "Interactions/notes"], ["identity_graph", "Định danh", "Identities"], ["consents", "Đồng ý", "Consents"], ["suppressions", "Danh sách chặn", "Suppressions"]] },
   { key: "corp_demo" as const, vi: "Khách hàng DN mẫu (CORPxxxx) & ghi chú mô phỏng", en: "Sample corporate customers (CORPxxxx) & simulated notes",
-    hint: ["Khách hàng DN mẫu cùng dòng tiền, cơ hội, ghi chú tương tác, hội thoại, chiến dịch mẫu. KH thật (nhập từ Excel) không bị đụng.", "Sample corporate customers with cash flow, opportunities, interaction notes, conversations and campaigns. Real (imported) customers are untouched."],
     rows: [["customers", "Khách hàng", "Customers"], ["monthly", "Dòng tiền tháng", "Monthly cash flow"], ["interactions", "Ghi chú tương tác", "Interaction notes"], ["opportunities", "Cơ hội", "Opportunities"], ["messages", "Tin nhắn", "Messages"], ["campaigns", "Chiến dịch", "Campaigns"]] },
   { key: "junk" as const, vi: "Dữ liệu rác", en: "Junk data",
-    hint: ["Dòng mồ côi (khách hàng đã bị xóa), ghi chú trống, nhật ký chạy AI bị lỗi, chiến dịch rỗng.", "Orphan rows (customer deleted), blank notes, failed AI-run logs, empty campaigns."],
     rows: [["orphans", "Dòng mồ côi", "Orphan rows"], ["blank_notes", "Ghi chú trống", "Blank notes"], ["failed_ai_runs", "Log AI lỗi", "Failed AI runs"], ["empty_campaigns", "Chiến dịch rỗng", "Empty campaigns"]] },
 ];
 
 function LookupBatchCard() {
   const qc = useQueryClient();
-  const [limit, setLimit] = useState(100);
+  const [limit, setLimit] = useState(20);
   const [onlyMissing, setOnlyMissing] = useState(true);
-  const { data: job } = useQuery({ queryKey: ["corp", "lookup-job"], queryFn: corpX.lookupBatchStatus, refetchInterval: (q) => (q.state.data?.running ? 3000 : false) });
-  const start = useMutation({ mutationFn: () => corpX.lookupBatchStart({ only_missing: onlyMissing, limit }), onSuccess: () => { qc.invalidateQueries({ queryKey: ["corp", "lookup-job"] }); } });
-  const stop = useMutation({ mutationFn: corpX.lookupBatchStop, onSuccess: () => qc.invalidateQueries({ queryKey: ["corp", "lookup-job"] }) });
-  const running = !!job?.running;
+  const [running, setRunning] = useState(false);
+  const [p, setP] = useState({ done: 0, total: 0, matched: 0, other: 0, filled: 0, state: "", message: "", current: "" });
+  const stopRef = useRef(false);
+  const start = async () => {
+    stopRef.current = false;
+    if (!(await extensionAvailable())) { setP((x) => ({ ...x, state: "error", message: NO_EXTENSION_MSG })); return; }
+    setRunning(true);
+    try {
+      const { items } = await corpX.lookupQueue({ only_missing: onlyMissing, limit });
+      const s = { done: 0, total: items.length, matched: 0, other: 0, filled: 0, state: "running", message: "", current: "" };
+      setP({ ...s });
+      if (!items.length) { setP({ ...s, state: "done", message: t("Không có khách nào cần tra.", "Nothing to look up.") }); return; }
+      for (const it of items) {
+        if (stopRef.current) { s.state = "stopped"; s.message = t("Đã dừng theo yêu cầu.", "Stopped."); break; }
+        s.current = `${it.tax_code} · ${it.name}`; setP({ ...s });
+        const r = await extLookup(it.tax_code, it.name);
+        if (!r) { s.state = "error"; s.message = t("Tiện ích không phản hồi.", "Extension did not respond."); break; }
+        const saved = await corpX.lookupSave(it.customer_id, r);
+        s.done += 1;
+        if (saved.status === "matched") { s.matched += 1; s.filled += saved.filled?.length ?? 0; } else s.other += 1;
+        if (r.status === "blocked") { s.state = "blocked"; s.message = r.message ?? ""; break; }
+        setP({ ...s });
+      }
+      if (s.state === "running") { s.state = "done"; s.message = t("Hoàn tất.", "Done."); }
+      s.current = ""; setP({ ...s });
+    } catch (e) {
+      setP((x) => ({ ...x, state: "error", message: (e as Error).message }));
+    } finally {
+      setRunning(false);
+      qc.invalidateQueries({ queryKey: ["corp"] });
+    }
+  };
   return (
     <Card title={t("Tra cứu người đại diện theo MST (hàng loạt)", "Bulk tax-code lookup")} className="md:col-span-2">
-      <p className="text-sm text-muted-foreground">
-        {t("Đọc hồ sơ công khai theo MST: người đại diện pháp luật, địa chỉ, tình trạng, SĐT (nếu trang có). Chỉ điền ô còn trống, lưu URL nguồn, chạy tuần tự có giãn cách và tự dừng khi nguồn yêu cầu xác minh. Email thường không có trên nguồn công khai.",
-          "Reads the public profile by tax code. Only fills blank fields, keeps the source URL, runs sequentially with delays and stops if the source asks for verification.")}
-      </p>
       <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-        <label className="flex items-center gap-1.5"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} />{t("Chỉ khách thiếu người liên hệ/SĐT", "Only customers missing contact")}</label>
+        <label className="flex items-center gap-1.5"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} />{t("Chỉ khách chưa có đầu mối liên hệ", "Only customers without contact")}</label>
         <label className="flex items-center gap-1.5">{t("Tối đa", "Max")}<input type="number" min={1} max={500} value={limit} onChange={(e) => setLimit(Number(e.target.value))} className="w-20 rounded border border-border bg-background px-2 py-1" /></label>
-        <Btn kind="primary" onClick={() => start.mutate()} disabled={running || start.isPending}>{t("Bắt đầu tra", "Start")}</Btn>
-        {running && <Btn onClick={() => stop.mutate()}>{t("Dừng", "Stop")}</Btn>}
+        <Btn kind="primary" onClick={start} disabled={running}>{t("Bắt đầu tra", "Start")}</Btn>
+        {running && <Btn onClick={() => { stopRef.current = true; }}>{t("Dừng sau lượt hiện tại", "Stop")}</Btn>}
       </div>
-      {start.error && <div className="text-xs text-destructive mt-2">{(start.error as Error).message}</div>}
-      {job && job.state !== "idle" && (
-        <div className="mt-3 text-xs text-muted-foreground">
-          {job.done}/{job.total} · {t("khớp", "matched")} {job.matched} · {t("không có", "not found")} {job.not_found} · {t("ô đã điền", "fields filled")} {job.filled} · {job.state}
-          {job.message ? ` — ${job.message}` : ""}
+      {p.state && (
+        <div className={`mt-3 text-xs ${p.state === "blocked" || p.state === "error" ? "text-destructive" : "text-muted-foreground"}`}>
+          {p.total > 0 && <>{p.done}/{p.total} · {t("khớp", "matched")} {p.matched} · {t("không có/không khớp", "other")} {p.other} · {t("ô đã điền", "fields filled")} {p.filled} · </>}
+          {p.state}{p.current ? ` · ${t("đang tra", "now")} ${p.current}` : ""}{p.message ? ` — ${p.message}` : ""}
         </div>
       )}
     </Card>
@@ -200,9 +212,6 @@ function CleanupCard() {
   const any = pick.retail || pick.corp_demo || pick.junk;
   return (
     <Card title={t("Dọn dữ liệu mô phỏng & rác", "Clean simulated & junk data")} className="md:col-span-2">
-      <p className="text-sm text-muted-foreground">
-        {t("Chọn nhóm cần xóa. Hệ thống tự sao lưu CSDL trước khi xóa và sẽ không nạp lại dữ liệu mẫu ở lần khởi động sau.", "Pick what to delete. The database is backed up automatically first, and sample data will not be re-seeded on next start.")}
-      </p>
       <div className="mt-3 grid md:grid-cols-3 gap-3">
         {GROUPS.map((g) => {
           const grp = data[g.key];
@@ -213,7 +222,6 @@ function CleanupCard() {
                 <input type="checkbox" className="mt-1" checked={on} onChange={(e) => setPick((p) => ({ ...p, [g.key]: e.target.checked }))} />
                 <div className="min-w-0">
                   <div className="text-sm font-medium">{t(g.vi, g.en)}</div>
-                  <div className="text-[11px] text-muted-foreground mt-0.5">{t(g.hint[0], g.hint[1])}</div>
                 </div>
               </div>
               <ul className="mt-2 text-[11px] space-y-0.5">

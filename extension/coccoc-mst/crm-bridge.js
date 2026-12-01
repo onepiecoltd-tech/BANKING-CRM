@@ -1,0 +1,19 @@
+// Cầu nối trang BankRM CRM ↔ tiện ích. Chỉ nhận hai lệnh: ping và lookup.
+(() => {
+  if (window.top !== window) return;
+  const post = data => window.postMessage({ channel: 'bankrm-ext', ...data }, location.origin);
+  const version = chrome.runtime.getManifest().version;
+  post({ type: 'ready', version });
+  document.addEventListener('DOMContentLoaded', () => post({ type: 'ready', version }));
+  window.addEventListener('message', async event => {
+    if (event.source !== window || event.origin !== location.origin || event.data?.channel !== 'bankrm-crm') return;
+    const { id, action, taxCode, name } = event.data;
+    if (!['ping', 'lookup'].includes(action)) return;
+    try {
+      const result = await chrome.runtime.sendMessage({ kind: 'bankrm', action, taxCode, name });
+      post({ type: 'response', id, result });
+    } catch (error) {
+      post({ type: 'response', id, result: { status: 'error', message: `Tiện ích lỗi: ${error.message || error}` } });
+    }
+  });
+})();

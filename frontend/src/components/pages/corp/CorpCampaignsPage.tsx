@@ -30,7 +30,6 @@ export function CorpCampaignsPage({ openId }: { openId?: number }) {
     <div className="space-y-6">
       <PageHeader
         title={t("Chiến dịch tiếp cận", "Outreach campaigns")}
-        subtitle={t("Theo dõi từng đợt tiếp cận: bao nhiêu khách đã liên hệ, phản hồi, quan tâm, chuyển đổi.", "Track each outreach wave: contacted, replied, interested, converted.")}
         right={<Link to="/corp/outreach"><Btn kind="primary"><Plus className="w-3.5 h-3.5" /> {t("Tạo chiến dịch mới", "New campaign")}</Btn></Link>}
       />
       <ErrBox error={error} />

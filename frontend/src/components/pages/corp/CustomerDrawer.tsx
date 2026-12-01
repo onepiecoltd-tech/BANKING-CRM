@@ -7,6 +7,7 @@ import { t, fmtBn, fmtNum } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { corpX } from "@/lib/corpApiExt";
 import { CustomerFormDialog } from "./CustomerForm";
+import { extensionAvailable, extLookup, coccocSearchUrl, NO_EXTENSION_MSG } from "@/lib/mstExtension";
 import { Modal, Btn, inputCls, ErrBox } from "./shared";
 import { TierBadge, FlagBadge, useMeta, useRmOptions, productName, fmtDate, LANG_LABEL, CHANNEL_LABEL, copyText } from "./shared";
 
@@ -83,7 +84,6 @@ export function CustomerDrawer({ id, onClose }: { id: string; onClose: () => voi
         {moving && (
           <Modal title={t("Chuyển cán bộ phụ trách", "Reassign relationship manager")} onClose={() => setMoving(false)}
             footer={<><ErrBox error={move.error} /><Btn onClick={() => setMoving(false)}>{t("Hủy", "Cancel")}</Btn><Btn kind="primary" disabled={!toRm.trim() || move.isPending} onClick={() => move.mutate()}>{t("Chuyển", "Move")}</Btn></>}>
-            <p className="text-xs text-muted-foreground mb-2">{t("Chọn CBBH có tài khoản đang hoạt động; họ sẽ thấy khách hàng này ngay, người cũ không còn thấy.", "Pick an active RM account; they see this customer immediately and the previous RM no longer does.")}</p>
             <select className={`${inputCls} w-full`} value={toRm} onChange={(e) => setToRm(e.target.value)}>
               <option value="">{t("— Chọn CBBH —", "— Select RM —")}</option>
               {(rmOpts.data?.accounts ?? []).filter((a) => a.is_active).map((a) => <option key={a.username} value={a.rm_name}>{a.rm_name} ({a.username})</option>)}
@@ -116,17 +116,28 @@ export function CustomerDrawer({ id, onClose }: { id: string; onClose: () => voi
 type D = NonNullable<ReturnType<typeof useQuery<Awaited<ReturnType<typeof corp.customer>>>>["data"]>;
 type Meta = ReturnType<typeof useMeta>["data"];
 
-function MstLookup({ id }: { id: string }) {
+function MstLookup({ id, taxCode, name }: { id: string; taxCode: string; name: string }) {
   const qc = useQueryClient();
   const { data: last } = useQuery({ queryKey: ["corp", "lookup", id], queryFn: () => corpX.lookupLast(id) });
-  const run = useMutation({ mutationFn: () => corpX.lookupOne(id), onSuccess: () => { qc.invalidateQueries({ queryKey: ["corp"] }); } });
+  const [noExt, setNoExt] = useState(false);
+  const run = useMutation({
+    mutationFn: async () => {
+      setNoExt(false);
+      if (!(await extensionAvailable())) { setNoExt(true); throw new Error(NO_EXTENSION_MSG); }
+      const r = await extLookup(taxCode, name);
+      if (!r) throw new Error(t("Tiện ích không phản hồi sau 4 phút.", "Extension did not respond."));
+      return corpX.lookupSave(id, r);
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["corp"] }); },
+  });
   const r = run.data ?? last;
   return (
     <div className="text-right">
-      <Btn onClick={() => run.mutate()} disabled={run.isPending}>{run.isPending ? t("Đang tra…", "Looking up…") : t("Tra cứu theo MST", "Look up by tax code")}</Btn>
-      {run.error && <div className="text-[11px] text-destructive mt-1">{(run.error as Error).message}</div>}
-      {r && r.status !== "none" && (
-        <div className="text-[11px] text-muted-foreground mt-1 max-w-[320px] ml-auto">
+      <Btn onClick={() => run.mutate()} disabled={run.isPending}>{run.isPending ? t("Đang tra (tab Cốc Cốc nền)…", "Looking up…") : t("Tra cứu theo MST", "Look up by tax code")}</Btn>
+      {run.error && <div className="text-[11px] text-destructive mt-1 max-w-[340px] ml-auto">{(run.error as Error).message}</div>}
+      {noExt && <a href={coccocSearchUrl(taxCode)} target="_blank" rel="noreferrer" className="text-[11px] underline">{t("Mở tra cứu thủ công trên Cốc Cốc", "Search manually")}</a>}
+      {!run.error && r && r.status !== "none" && (
+        <div className="text-[11px] text-muted-foreground mt-1 max-w-[340px] ml-auto">
           {r.status === "matched" ? (
             <>
               {t("Người đại diện", "Legal rep.")}: {r.representative || "—"} · {r.operating_status || "—"}<br />
@@ -186,7 +197,7 @@ function Overview({ d, meta }: { d: D; meta: Meta }) {
       <div className="rounded-xl bg-muted/30 p-4">
         <div className="flex items-center justify-between mb-2">
           <div className="text-xs font-semibold">{t("Đầu mối liên hệ", "Contact")}</div>
-          {c.tax_code && <MstLookup id={c.customer_id} />}
+          {c.tax_code && <MstLookup id={c.customer_id} taxCode={c.tax_code} name={c.name} />}
         </div>
         <div className="text-sm">{c.contact_name}{c.contact_name_zh ? ` (${c.contact_name_zh})` : ""} · {c.contact_title}</div>
         <div className="text-xs text-muted-foreground mt-1 flex flex-wrap gap-x-4">

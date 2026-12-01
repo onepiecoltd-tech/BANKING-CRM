@@ -25,7 +25,7 @@ export function CorpPipelinePage() {
     <div className="space-y-5">
       <PageHeader
         title={t("Pipeline cơ hội doanh nghiệp", "Corporate opportunity pipeline")}
-        subtitle={`${t("Giá trị đang theo dõi", "Open value")}: ${fmtBn(total, 0)} · ${t("Dùng mũi tên để chuyển giai đoạn.", "Use the arrows to move a deal between stages.")}`}
+        subtitle={`${t("Giá trị đang theo dõi", "Open value")}: ${fmtBn(total, 0)}`}
       />
       <div className="grid gap-3 overflow-x-auto pb-2" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(230px, 1fr))` }}>
         {stages.map((st, si) => (

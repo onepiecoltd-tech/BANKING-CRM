@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Search, Plus, FileUp, UserCheck } from "lucide-react";
+import { Search, Plus, FileUp, UserCheck, Download } from "lucide-react";
 import { corp } from "@/lib/corpApi";
 import { t, fmtBn } from "@/lib/i18n";
 import { PageHeader, TierBadge, FlagBadge, Select, Pill, useMeta, productName } from "./shared";
 import { useAuth } from "@/lib/auth";
-import { NO_RM } from "@/lib/corpApiExt";
+import { NO_RM, corpX } from "@/lib/corpApiExt";
 import { AssignDialog, type AssignSelection } from "./AssignDialog";
 import { CustomerDrawer } from "./CustomerDrawer";
 import { CustomerFormDialog } from "./CustomerForm";
@@ -19,13 +19,15 @@ export function CorpCustomersPage({ openId }: { openId?: string }) {
   const nav = useNavigate();
   const { data: meta } = useMeta();
   const { isAdmin } = useAuth();
-  const [f, setF] = useState({ q: "", ownership: "", country: "", industry: "", province: "", tier: "", product: "", risk: "", lifecycle: "", rm: "", sort: "priority" });
+  const [f, setF] = useState({ q: "", ownership: "", country: "", industry: "", province: "", tier: "", product: "", risk: "", lifecycle: "", rm: "", contact: "", sort: "priority" });
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [allMode, setAllMode] = useState(false);       // chọn toàn bộ kết quả theo bộ lọc (kể cả phần chưa tải)
   const [assigning, setAssigning] = useState<AssignSelection | null>(null);
   const [q, setQ] = useState("");
   const [shown, setShown] = useState(SHOW);
   const [adding, setAdding] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportErr, setExportErr] = useState("");
 
   useEffect(() => { const h = setTimeout(() => setF((p) => ({ ...p, q })), 250); return () => clearTimeout(h); }, [q]);
   useEffect(() => { setShown(SHOW); setSel(new Set()); setAllMode(false); }, [f]);
@@ -43,20 +45,37 @@ export function CorpCustomersPage({ openId }: { openId?: string }) {
   const toggleOne = (id: string) => { setAllMode(false); setSel((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; }); };
   const activeFilters = Object.fromEntries(Object.entries(f).filter(([k, v]) => v && k !== "sort")) as Record<string, string>;
   const picked = allMode ? (data?.total ?? 0) : sel.size;
+  const doExport = async () => {
+    setExporting(true); setExportErr("");
+    try { await corpX.exportCustomers(Object.fromEntries(Object.entries(f).filter(([, v]) => v))); }
+    catch (e) { setExportErr((e as Error).message); }
+    finally { setExporting(false); }
+  };
   const colSpan = isAdmin ? 10 : 8;
 
   return (
     <div className="space-y-5">
       <PageHeader
         title={t("Khách hàng doanh nghiệp", "Corporate customers")}
-        subtitle={t("Lọc theo loại hình, ngành, địa bàn, cơ hội sản phẩm và cảnh báo. Bấm vào dòng để xem hồ sơ & soạn tin.", "Filter by ownership, industry, location, product opportunity and alerts. Click a row for the profile and drafts.")}
         right={
           <div className="flex gap-2">
+            <Btn onClick={doExport} disabled={exporting}><Download className="w-3.5 h-3.5" /> {exporting ? t("Đang xuất…", "Exporting…") : t("Xuất Excel", "Export Excel")}</Btn>
             <Link to="/corp/import"><Btn><FileUp className="w-3.5 h-3.5" /> {t("Import Excel/PDF", "Import Excel/PDF")}</Btn></Link>
             <Btn kind="primary" onClick={() => setAdding(true)}><Plus className="w-3.5 h-3.5" /> {t("Thêm khách hàng", "Add customer")}</Btn>
           </div>
         }
       />
+
+      {exportErr && <div className="text-xs text-destructive">{exportErr}</div>}
+
+      <div className="flex gap-2">
+        {([["", t("Tất cả", "All")], ["none", t("Chưa có đầu mối liên hệ", "No contact person")]] as const).map(([v, label]) => (
+          <button key={v} onClick={() => set("contact")(v)}
+            className={`px-3.5 py-1.5 rounded-lg text-sm border transition ${f.contact === v ? "border-primary/60 bg-primary/10 text-foreground font-medium" : "border-border text-muted-foreground hover:bg-muted/40"}`}>
+            {label}{f.contact === v && data ? ` (${data.total})` : ""}
+          </button>
+        ))}
+      </div>
 
       <div className="glass rounded-xl p-4 shadow-card flex flex-wrap gap-2 items-center">
         <div className="relative">
@@ -115,7 +134,7 @@ export function CorpCustomersPage({ openId }: { openId?: string }) {
             {isLoading && <tr><td colSpan={colSpan} className="px-4 py-8 text-center text-muted-foreground">{t("Đang tải…", "Loading…")}</td></tr>}
             {!isLoading && items.length === 0 && <tr><td colSpan={colSpan} className="px-4 py-8 text-center text-muted-foreground">{t("Không có doanh nghiệp phù hợp.", "No matching companies.")}</td></tr>}
             {visible.map((c) => (
-              <tr key={c.customer_id} onClick={() => nav({ to: "/corp/customers", search: { open: c.customer_id } })} className="border-b border-border/50 hover:bg-muted/30 cursor-pointer transition">
+              <tr key={c.customer_id} onClick={() => nav({ to: "/corp/customers", search: { open: c.customer_id }, resetScroll: false })} className="border-b border-border/50 hover:bg-muted/30 cursor-pointer transition">
                 {isAdmin && <td className="pl-4 py-3 w-8" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={allMode || sel.has(c.customer_id)} onChange={() => toggleOne(c.customer_id)} aria-label={c.name} /></td>}
                 <td className="px-4 py-3 max-w-[260px]">
                   <div className="flex items-center gap-2"><TierBadge tier={c.tier} /><span className="font-medium truncate">{c.name}</span></div>
@@ -140,9 +159,9 @@ export function CorpCustomersPage({ openId }: { openId?: string }) {
         )}
       </div>
 
-      {adding && <CustomerFormDialog onClose={() => setAdding(false)} onSaved={(id) => { setAdding(false); nav({ to: "/corp/customers", search: { open: id } }); }} />}
+      {adding && <CustomerFormDialog onClose={() => setAdding(false)} onSaved={(id) => { setAdding(false); nav({ to: "/corp/customers", search: { open: id }, resetScroll: false }); }} />}
       {assigning && <AssignDialog selection={assigning} onClose={() => setAssigning(null)} onDone={() => { setSel(new Set()); setAllMode(false); }} />}
-      {openId && <CustomerDrawer id={openId} onClose={() => nav({ to: "/corp/customers", search: {} })} />}
+      {openId && <CustomerDrawer id={openId} onClose={() => nav({ to: "/corp/customers", search: {}, resetScroll: false })} />}
     </div>
   );
 }

@@ -57,7 +57,6 @@ export function CorpOutreachPage() {
     <div className="space-y-6">
       <PageHeader
         title={t("Trung tâm tiếp cận khách hàng doanh nghiệp", "Corporate outreach center")}
-        subtitle={t("Chọn sản phẩm → hệ thống lọc tệp khách hàng phù hợp, tự loại trừ ai không nên liên hệ → soạn tin cá nhân hóa → ghi nhận đã gửi hoặc tạo chiến dịch.", "Pick a product → the system builds the matching audience, excludes who should not be contacted → drafts personalised messages → log as sent or start a campaign.")}
         right={<Link to="/corp/campaigns"><Btn><Rocket className="w-3.5 h-3.5" /> {t("Các chiến dịch", "Campaigns")}</Btn></Link>}
       />
 
@@ -175,7 +174,6 @@ function CampaignDialog({ defaultName, onClose, onCreate }: { defaultName: strin
     <Modal title={t("Tạo chiến dịch", "Create campaign")} onClose={onClose}
       footer={<><ErrBox error={m.error} /><Btn onClick={onClose}>{t("Hủy", "Cancel")}</Btn><Btn kind="primary" disabled={name.trim().length < 2 || m.isPending} onClick={() => m.mutate()}>{t("Tạo", "Create")}</Btn></>}>
       <Field label={t("Tên chiến dịch", "Campaign name")}><input className={`${inputCls} w-full`} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-      <p className="text-xs text-muted-foreground mt-3">{t("Mỗi khách hàng đã chọn được soạn sẵn một tin riêng. Bạn theo dõi trạng thái (đã liên hệ → phản hồi → quan tâm → chuyển đổi) trong trang Chiến dịch.", "Each selected customer gets a pre-drafted message. Track status (contacted → replied → interested → converted) on the Campaigns page.")}</p>
     </Modal>
   );
 }
@@ -198,7 +196,6 @@ function DraftsModal({ drafts, channel, onClose, onLogged }: { drafts: DraftOut[
   return (
     <Modal wide title={t(`Tin nhắn đã soạn (${drafts.length}) · ${CHANNEL_LABEL(channel)}`, `Drafted messages (${drafts.length}) · ${CHANNEL_LABEL(channel)}`)} onClose={onClose}
       footer={<><ErrBox error={log.error} /><Btn onClick={onClose}>{t("Đóng", "Close")}</Btn><Btn kind="primary" disabled={pending.length === 0 || log.isPending} onClick={() => log.mutate(pending)}><Check className="w-3.5 h-3.5" /> {t(`Ghi nhận đã gửi tất cả (${pending.length})`, `Log all as sent (${pending.length})`)}</Btn></>}>
-      <p className="text-xs text-muted-foreground mb-3">{t("Sao chép từng tin để gửi qua Zalo/Email/điện thoại, rồi bấm “Đã gửi” để hệ thống ghi nhận (tạo cơ hội và tính giãn cách liên hệ). Bạn có thể sửa nội dung trước khi gửi.", "Copy each message to send via Zalo/email/phone, then press “Sent” so it is logged (creates the opportunity and starts the contact-gap timer). You can edit the text first.")}</p>
       <div className="space-y-3">
         {drafts.map((d) => (
           <div key={d.customer_id} className={`rounded-xl border p-3 ${done.has(d.customer_id) ? "border-success/40 bg-success/5" : "border-border"}`}>

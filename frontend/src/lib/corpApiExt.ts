@@ -1,6 +1,7 @@
 /** API client — phần mở rộng của bản Doanh nghiệp: nhập liệu, tiếp cận, chiến dịch, hội thoại, lập luận, phân tích, cài đặt, import, người dùng. */
 import { _get as j, _post as post, _patch as patch } from "./corpApi";
 import type { CorpSummary } from "./corpApi";
+import type { ExtResult } from "./mstExtension";
 
 const put = <T,>(path: string, body: unknown) =>
   j<T>(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -124,14 +125,13 @@ export interface LookupResult {
   status: "matched" | "not_found" | "blocked" | "error" | "bad_mst" | "none"; message?: string; representative?: string; address?: string;
   operating_status?: string; phone?: string; source_url?: string; checked_at?: string; filled?: string[];
 }
-export interface LookupJob { running: boolean; total: number; done: number; matched: number; not_found: number; filled: number; state: string; message: string }
+export interface LookupPending { customer_id: string; tax_code: string; name: string }
 
 export const corpX = {
   lookupLast: (id: string) => j<LookupResult>(`/lookup/${id}`),
-  lookupOne: (id: string) => post<LookupResult>(`/lookup/${id}`, {}),
-  lookupBatchStart: (b: { only_missing: boolean; limit: number }) => post<LookupJob>("/lookup/batch/start", b),
-  lookupBatchStatus: () => j<LookupJob>("/lookup/batch/status"),
-  lookupBatchStop: () => post<LookupJob>("/lookup/batch/stop", {}),
+  lookupSave: (id: string, r: ExtResult) => post<LookupResult>(`/lookup/${id}/result`, r),
+  lookupQueue: (b: { only_missing: boolean; limit: number }) =>
+    j<LookupPending[]>(`/lookup/pending${qs(b)}`).then((items) => ({ items })),
   // phân công
   assignment: () => j<AssignmentSummary>("/admin/assignment"),
   assign: (b: { to_rm: string; customer_ids?: string[]; filters?: Record<string, string>; dry_run?: boolean }) => post<AssignResult>("/admin/assign", b),
@@ -187,6 +187,20 @@ export const corpX = {
     a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
     return name;
+  },
+  /** Xuất Excel danh sách khách hàng theo bộ lọc hiện tại. */
+  exportCustomers: async (f: Record<string, string>) => {
+    const res = await fetch(`/api/corp/customers/export${qs(f)}`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      throw new Error(typeof err.detail === "string" ? err.detail : JSON.stringify(err.detail));
+    }
+    const cd = res.headers.get("content-disposition") ?? "";
+    const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = m ? decodeURIComponent(m[1]) : "khach_hang_dn.xlsx"; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
   },
   // import
   importBatches: () => j<{ items: ImportBatch[]; pending: number }>("/import/batches"),

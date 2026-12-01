@@ -150,7 +150,7 @@ def signals(limit: int = 8, user=Depends(current_user)):
 
 
 # ── customers ────────────────────────────────────────────────────────────────
-FILTER_KEYS = ("q", "segment", "ownership", "country", "industry", "province", "tier", "product", "risk", "rm", "lifecycle")
+FILTER_KEYS = ("q", "segment", "ownership", "country", "industry", "province", "tier", "product", "risk", "rm", "lifecycle", "contact")
 
 
 def apply_filters(items, f: dict):
@@ -158,6 +158,7 @@ def apply_filters(items, f: dict):
     q, segment, ownership = f.get("q"), f.get("segment"), f.get("ownership")
     country, industry, province = f.get("country"), f.get("industry"), f.get("province")
     tier, product, risk, rm, lifecycle = f.get("tier"), f.get("product"), f.get("risk"), f.get("rm"), f.get("lifecycle")
+    contact = f.get("contact")
     ql = (q or "").lower()
     res = []
     for it in items:
@@ -168,6 +169,7 @@ def apply_filters(items, f: dict):
             if (c["rm_name"] or "").strip(): continue
         elif rm and c["rm_name"] != rm: continue
         if lifecycle and (c.get("lifecycle") or "prospect") != lifecycle: continue
+        if contact == "none" and (c.get("contact_name") or "").strip(): continue
         if segment and c["segment"] != segment: continue
         if ownership and c["ownership"] != ownership: continue
         if country and c["investor_country"] != country: continue
@@ -186,14 +188,15 @@ def list_customers(
     country: Optional[str] = None, industry: Optional[str] = None, province: Optional[str] = None,
     tier: Optional[str] = None, product: Optional[str] = None, risk: Optional[str] = None,
     sort: str = "priority", limit: int = Query(50, le=500), offset: int = 0, rm: Optional[str] = None,
-    lifecycle: Optional[str] = None,
+    lifecycle: Optional[str] = None, contact: Optional[str] = None,
     user=Depends(current_user),
 ):
     db = SessionLocal()
     try:
         items = _items(db, user)
         res = apply_filters(items, dict(q=q, segment=segment, ownership=ownership, country=country, industry=industry,
-                                        province=province, tier=tier, product=product, risk=risk, rm=rm, lifecycle=lifecycle))
+                                        province=province, tier=tier, product=product, risk=risk, rm=rm, lifecycle=lifecycle,
+                                        contact=contact))
         keyf = {
             "priority": lambda it: -it["a"]["priority_score"],
             "revenue": lambda it: -it["c"]["annual_revenue_bn"],
@@ -203,6 +206,61 @@ def list_customers(
         res.sort(key=keyf)
         return {"total": len(res), "limit": limit, "offset": offset,
                 "items": [_summary(it["c"], it["a"]) for it in res[offset:offset + limit]]}
+    finally:
+        db.close()
+
+
+_SORTS = {
+    "priority": lambda it: -it["a"]["priority_score"],
+    "revenue": lambda it: -it["c"]["annual_revenue_bn"],
+    "loan": lambda it: -it["c"]["loan_outstanding_bn"],
+    "name": lambda it: it["c"]["name"],
+}
+
+
+@router.get("/customers/export")
+def export_customers(
+    q: Optional[str] = None, segment: Optional[str] = None, ownership: Optional[str] = None,
+    country: Optional[str] = None, industry: Optional[str] = None, province: Optional[str] = None,
+    tier: Optional[str] = None, product: Optional[str] = None, risk: Optional[str] = None,
+    sort: str = "priority", rm: Optional[str] = None, lifecycle: Optional[str] = None, contact: Optional[str] = None,
+    user=Depends(current_user),
+):
+    """Xuất Excel đúng danh sách đang lọc (chỉ gồm khách hàng người dùng được phép xem)."""
+    import io
+    from datetime import datetime
+    from fastapi import Response
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font
+    except ImportError:
+        raise HTTPException(500, "Thiếu thư viện openpyxl — đóng và mở lại CRM.exe để cài")
+    db = SessionLocal()
+    try:
+        res = apply_filters(_items(db, user), dict(q=q, segment=segment, ownership=ownership, country=country, industry=industry,
+                                                   province=province, tier=tier, product=product, risk=risk, rm=rm,
+                                                   lifecycle=lifecycle, contact=contact))
+        res.sort(key=_SORTS.get(sort, _SORTS["priority"]))
+        cols = [("Mã KH", "customer_id"), ("Tên doanh nghiệp", "name"), ("Tên tiếng Trung", "name_zh"), ("Mã số thuế", "tax_code"),
+                ("Loại hình", "ownership"), ("Quốc gia đầu tư", "investor_country"), ("Ngành", "industry"), ("Tỉnh/TP", "province"),
+                ("Khu công nghiệp", "industrial_zone"), ("Số lao động", "employees"), ("Doanh thu (tỷ)", "annual_revenue_bn"),
+                ("Dư nợ (tỷ)", "loan_outstanding_bn"), ("CASA (tỷ)", "casa_balance_bn"), ("Nhập khẩu (triệu USD)", "import_usd_m"),
+                ("Xuất khẩu (triệu USD)", "export_usd_m"), ("Người liên hệ", "contact_name"), ("Chức danh", "contact_title"),
+                ("SĐT", "contact_phone"), ("Email", "contact_email"), ("CBBH phụ trách", "rm_name")]
+        wb = Workbook(); ws = wb.active; ws.title = "Khách hàng"
+        ws.append([h for h, _ in cols] + ["Hạng", "Điểm ưu tiên"])
+        for cell in ws[1]:
+            cell.font = Font(bold=True)
+        for it in res:
+            c, a = it["c"], it["a"]
+            ws.append([c.get(k) if c.get(k) is not None else "" for _, k in cols] + [a["tier"], round(a["priority_score"])])
+        ws.freeze_panes = "C2"
+        for i, (h, _) in enumerate(cols + [("Hạng", ""), ("Điểm", "")], 1):
+            ws.column_dimensions[ws.cell(1, i).column_letter].width = 34 if i == 2 else max(12, min(24, len(h) + 4))
+        buf = io.BytesIO(); wb.save(buf)
+        name = f"khach_hang_dn_{datetime.now():%Y%m%d_%H%M}.xlsx"
+        return Response(buf.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
     finally:
         db.close()
 

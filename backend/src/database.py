@@ -181,7 +181,21 @@ class AuditLog(Base):
 
 
 # Database engine and session
-engine = create_engine(settings.database_url, echo=settings.debug)
+_is_sqlite = settings.database_url.startswith("sqlite")
+# SQLite: chờ tối đa 30 giây khi CSDL đang bị khóa ghi (mặc định là 5 giây → lỗi "database is locked" khi nhập file lớn).
+engine = create_engine(settings.database_url, echo=settings.debug,
+                       connect_args={"timeout": 30, "check_same_thread": False} if _is_sqlite else {})
+
+if _is_sqlite:
+    from sqlalchemy import event
+
+    @event.listens_for(engine, "connect")
+    def _sqlite_pragmas(dbapi_conn, _):
+        cur = dbapi_conn.cursor()
+        cur.execute("PRAGMA journal_mode=WAL")      # đọc/ghi song song: đăng nhập không bị chặn bởi lượt nhập dữ liệu
+        cur.execute("PRAGMA synchronous=NORMAL")
+        cur.execute("PRAGMA busy_timeout=30000")
+        cur.close()
 SessionLocal = sessionmaker(bind=engine)
 
 

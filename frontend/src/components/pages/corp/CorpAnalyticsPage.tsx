@@ -71,7 +71,7 @@ export function CorpAnalyticsPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t("Phân tích số liệu doanh nghiệp", "Corporate analytics")} subtitle={t("Hiệu quả tiếp cận, phễu chuyển đổi, rủi ro, cơ hội bán chéo và pipeline. Số liệu chỉ tính trên khách hàng bạn được xem.", "Outreach effectiveness, conversion funnel, risk, cross-sell and pipeline — for the customers you can see.")} />
+      <PageHeader title={t("Phân tích số liệu doanh nghiệp", "Corporate analytics")} />
 
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
         <Stat label={t("Khách hàng", "Customers")} value={fmtNum(k.customers)} />
@@ -85,14 +85,14 @@ export function CorpAnalyticsPage() {
       </div>
 
       <div className="grid lg:grid-cols-2 gap-4">
-        <ChartCard title={t("Phễu chuyển đổi", "Conversion funnel")} rows={funnel} unit="" hint={t("Tỷ lệ so với số khách đã tiếp cận.", "Share of customers contacted.")}>
+        <ChartCard title={t("Phễu chuyển đổi", "Conversion funnel")} rows={funnel} unit="">
           <HBar data={funnel} tooltipExtra />
         </ChartCard>
-        <ChartCard title={t("Tỷ lệ phản hồi theo nhóm", "Reply rate by group")} rows={byDim} unit="%" hint={t("Chỉ gồm nhóm đã được tiếp cận; di chuột để xem số khách phản hồi/đã tiếp cận.", "Contacted groups only; hover for replied/contacted.")}>
+        <ChartCard title={t("Tỷ lệ phản hồi theo nhóm", "Reply rate by group")} rows={byDim} unit="%">
           <div className="flex gap-1 mb-2">{DIMS.map(([key, vi, en]) => <button key={key} onClick={() => setDim(key)} className={`text-xs px-2.5 py-1 rounded-lg ${dim === key ? "bg-primary/15" : "text-muted-foreground hover:bg-muted/50"}`}>{t(vi, en)}</button>)}</div>
           <HBar data={byDim} unit="%" tooltipExtra />
         </ChartCard>
-        <ChartCard title={t("Phản hồi theo ngày gửi trong tuần", "Reply rate by weekday sent")} rows={weekday} unit="%" hint={t("Tin gửi đi có phản hồi trong 7 ngày.", "Outgoing messages replied to within 7 days.")}>
+        <ChartCard title={t("Phản hồi theo ngày gửi trong tuần", "Reply rate by weekday sent")} rows={weekday} unit="%">
           <div style={{ height: 200 }}>
             <ResponsiveContainer>
               <BarChart data={weekday} margin={{ top: 18, right: 8, left: -18, bottom: 0 }}>
@@ -108,10 +108,10 @@ export function CorpAnalyticsPage() {
         <ChartCard title={t("Phân bố mức rủi ro", "Risk distribution")} rows={risk} unit="">
           <HBar data={risk} height={150} />
         </ChartCard>
-        <ChartCard title={t("Cơ hội bán chéo theo sản phẩm", "Cross-sell by product")} rows={cross} unit="" hint={t("Số khách có điểm phù hợp ≥ 60 và chưa dùng sản phẩm.", "Customers with fit ≥ 60 who do not hold the product.")}>
+        <ChartCard title={t("Cơ hội bán chéo theo sản phẩm", "Cross-sell by product")} rows={cross} unit="">
           <HBar data={cross} />
         </ChartCard>
-        <ChartCard title={t("Pipeline theo giai đoạn (tỷ đồng)", "Pipeline by stage (VND bn)")} rows={pipe} unit="" hint={t("Giá trị kỳ vọng; di chuột để xem số cơ hội.", "Expected value; hover for deal count.")}>
+        <ChartCard title={t("Pipeline theo giai đoạn (tỷ đồng)", "Pipeline by stage (VND bn)")} rows={pipe} unit="">
           <HBar data={pipe} tooltipExtra />
         </ChartCard>
         <ChartCard title={t("Cảnh báo đang kích hoạt", "Active alerts")} rows={flags} unit="">
