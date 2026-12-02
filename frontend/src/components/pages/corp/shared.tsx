@@ -66,7 +66,7 @@ export function fmtDate(iso: string | null | undefined) {
 }
 
 export const FLAG_LABEL: Record<string, [string, string]> = {
-  HET_HAN_MUC: ["Hạn mức sắp hết hạn", "Limit expiring"],
+  HET_HAN_MUC: ["Hạn mức đã hết hạn hoặc còn ≤ 60 ngày", "Limits expired or due within 60 days"],
   DOANH_SO_GIAM: ["Doanh số qua TK giảm", "Inflow decline"],
   NHOM_NO: ["Nợ nhóm ≥ 2", "Debt group ≥ 2"],
   SU_DUNG_CAO: ["Sử dụng hạn mức cao", "High utilisation"],

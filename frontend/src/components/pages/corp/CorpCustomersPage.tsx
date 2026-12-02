@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Search, Plus, FileUp, UserCheck, Download } from "lucide-react";
 import { corp } from "@/lib/corpApi";
 import { t, fmtBn } from "@/lib/i18n";
-import { PageHeader, TierBadge, FlagBadge, Select, Pill, useMeta, productName } from "./shared";
+import { PageHeader, TierBadge, FlagBadge, Select, Pill, FLAG_LABEL, useMeta, productName } from "./shared";
 import { useAuth } from "@/lib/auth";
 import { NO_RM, corpX } from "@/lib/corpApiExt";
 import { AssignDialog, type AssignSelection } from "./AssignDialog";
@@ -15,11 +15,12 @@ import { Link } from "@tanstack/react-router";
 
 const SHOW = 60;
 
-export function CorpCustomersPage({ openId }: { openId?: string }) {
+export function CorpCustomersPage({ openId, risk = "" }: { openId?: string; risk?: string }) {
   const nav = useNavigate();
   const { data: meta } = useMeta();
   const { isAdmin } = useAuth();
-  const [f, setF] = useState({ q: "", ownership: "", country: "", industry: "", province: "", tier: "", product: "", risk: "", lifecycle: "", rm: "", contact: "", sort: "priority" });
+  const [filters, setF] = useState({ q: "", ownership: "", country: "", industry: "", province: "", tier: "", product: "", lifecycle: "", rm: "", contact: "", sort: "priority" });
+  const f = useMemo(() => ({ ...filters, risk }), [filters, risk]);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [allMode, setAllMode] = useState(false);       // chọn toàn bộ kết quả theo bộ lọc (kể cả phần chưa tải)
   const [assigning, setAssigning] = useState<AssignSelection | null>(null);
@@ -37,7 +38,7 @@ export function CorpCustomersPage({ openId }: { openId?: string }) {
     queryFn: () => corp.customers({ ...f, limit: 500 }),
     staleTime: 30_000,
   });
-  const set = (k: keyof typeof f) => (v: string) => setF((p) => ({ ...p, [k]: v }));
+  const set = (k: keyof typeof filters) => (v: string) => setF((p) => ({ ...p, [k]: v }));
   const items = data?.items ?? [];
   const visible = items.slice(0, shown);
   const allVisibleSelected = visible.length > 0 && visible.every((c) => sel.has(c.customer_id));
@@ -89,9 +90,8 @@ export function CorpCustomersPage({ openId }: { openId?: string }) {
         <Select value={f.province} onChange={set("province")} placeholder={t("Tỉnh/TP", "Province")} options={(meta?.provinces ?? []).map((x) => ({ value: x, label: x }))} />
         <Select value={f.tier} onChange={set("tier")} placeholder={t("Hạng", "Tier")} options={["A", "B", "C"].map((x) => ({ value: x, label: `${t("Hạng", "Tier")} ${x}` }))} />
         <Select value={f.product} onChange={set("product")} placeholder={t("Cơ hội sản phẩm", "Product opportunity")} options={(meta?.products ?? []).map((p) => ({ value: p.code, label: productName(meta, p.code) }))} />
-        <Select value={f.risk} onChange={set("risk")} placeholder={t("Cảnh báo", "Alert")} options={[
-          { value: "HET_HAN_MUC", label: t("Hạn mức sắp hết hạn", "Limit expiring") }, { value: "DOANH_SO_GIAM", label: t("Doanh số giảm", "Inflow decline") },
-          { value: "NHOM_NO", label: t("Nợ nhóm ≥ 2", "Debt group ≥ 2") }, { value: "SU_DUNG_CAO", label: t("Sử dụng hạn mức cao", "High utilisation") }, { value: "CASA_GIAM", label: t("CASA giảm", "CASA decline") }]} />
+        <Select value={risk} onChange={(value) => nav({ to: "/corp/customers", search: { risk: value || undefined }, resetScroll: false })}
+          placeholder={t("Cảnh báo", "Alert")} options={Object.entries(FLAG_LABEL).map(([value, labels]) => ({ value, label: t(...labels) }))} />
         <Select value={f.lifecycle} onChange={set("lifecycle")} placeholder={t("Loại KH", "Lifecycle")} options={(meta?.lifecycles ?? []).map((x) => ({ value: x.code, label: x.name }))} />
         {isAdmin && <Select value={f.rm} onChange={set("rm")} placeholder={t("CBBH phụ trách", "RM")} options={[{ value: NO_RM, label: t("(Chưa phân công)", "(Unassigned)") }, ...(meta?.rm_names ?? []).map((x) => ({ value: x, label: x }))]} />}
         <Select value={f.sort} onChange={(v) => set("sort")(v || "priority")} placeholder={t("Sắp xếp", "Sort")} options={[
@@ -134,7 +134,7 @@ export function CorpCustomersPage({ openId }: { openId?: string }) {
             {isLoading && <tr><td colSpan={colSpan} className="px-4 py-8 text-center text-muted-foreground">{t("Đang tải…", "Loading…")}</td></tr>}
             {!isLoading && items.length === 0 && <tr><td colSpan={colSpan} className="px-4 py-8 text-center text-muted-foreground">{t("Không có doanh nghiệp phù hợp.", "No matching companies.")}</td></tr>}
             {visible.map((c) => (
-              <tr key={c.customer_id} onClick={() => nav({ to: "/corp/customers", search: { open: c.customer_id }, resetScroll: false })} className="border-b border-border/50 hover:bg-muted/30 cursor-pointer transition">
+              <tr key={c.customer_id} onClick={() => nav({ to: "/corp/customers", search: { risk: risk || undefined, open: c.customer_id }, resetScroll: false })} className="border-b border-border/50 hover:bg-muted/30 cursor-pointer transition">
                 {isAdmin && <td className="pl-4 py-3 w-8" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={allMode || sel.has(c.customer_id)} onChange={() => toggleOne(c.customer_id)} aria-label={c.name} /></td>}
                 <td className="px-4 py-3 max-w-[260px]">
                   <div className="flex items-center gap-2"><TierBadge tier={c.tier} /><span className="font-medium truncate">{c.name}</span></div>
@@ -159,9 +159,9 @@ export function CorpCustomersPage({ openId }: { openId?: string }) {
         )}
       </div>
 
-      {adding && <CustomerFormDialog onClose={() => setAdding(false)} onSaved={(id) => { setAdding(false); nav({ to: "/corp/customers", search: { open: id }, resetScroll: false }); }} />}
+      {adding && <CustomerFormDialog onClose={() => setAdding(false)} onSaved={(id) => { setAdding(false); nav({ to: "/corp/customers", search: { risk: risk || undefined, open: id }, resetScroll: false }); }} />}
       {assigning && <AssignDialog selection={assigning} onClose={() => setAssigning(null)} onDone={() => { setSel(new Set()); setAllMode(false); }} />}
-      {openId && <CustomerDrawer id={openId} onClose={() => nav({ to: "/corp/customers", search: {}, resetScroll: false })} />}
+      {openId && <CustomerDrawer id={openId} onClose={() => nav({ to: "/corp/customers", search: { risk: risk || undefined }, resetScroll: false })} />}
     </div>
   );
 }

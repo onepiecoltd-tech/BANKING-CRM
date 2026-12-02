@@ -30,7 +30,13 @@ function Retail() {
         </div>
         <ErrBox error={q.error} />
         <div className="deadline-grid">
-          {cards.map(([key, label]) => (
+          {cards.map(([key, label]) => key === "unassigned" ? (
+            <Link className="deadline-card text-left" key={key} to="/retail/assign" search={{ owner: "unassigned" }}>
+              <span>{label}</span>
+              <strong>{q.data?.unassigned?.toLocaleString() ?? "—"}</strong>
+              <small>{t("Phân công hồ sơ", "Assign profiles")}</small>
+            </Link>
+          ) : (
             <div className="deadline-card" key={key}>
               <span>{label}</span>
               <strong>{q.data?.[key]?.toLocaleString() ?? "—"}</strong>
