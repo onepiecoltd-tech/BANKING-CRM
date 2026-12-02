@@ -1,3 +1,4 @@
+import { Brand } from "@/components/Brand";
 import { Link, Outlet, useLocation } from "@tanstack/react-router";
 import { motion } from "framer-motion";
 import {
@@ -227,17 +228,7 @@ export function AppLayout() {
   const sidebarBody = (prefix: string) => (
     <>
       <div className="flex items-center gap-2.5 px-5 h-16 border-b border-sidebar-border">
-        <div className="relative w-8 h-8 rounded-lg gradient-primary grid place-items-center">
-          <span className="font-display font-bold text-primary-foreground text-sm">cb</span>
-        </div>
-        <div className="leading-tight">
-          <div className="font-display font-semibold text-sm">
-            craft<span className="text-primary">byte</span>
-          </div>
-          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-            {t("Quản lý chi nhánh", "Branch management")}
-          </div>
-        </div>
+        <Brand />
       </div>
 
       <nav
