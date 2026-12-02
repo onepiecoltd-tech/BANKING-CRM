@@ -16,11 +16,12 @@ _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("DATABASE_URL", f"sqlite:///{_BASE}/banking_crm.db")
 
 from src.database import (
+    get_db,
     SessionLocal, Customer, Transaction, Interaction, Product, IdentityGraph, init_db,
     CadenceJob, Suppression, AuditLog
 )
 from src.tools.customer_tool import query_customers as _query_customers, get_customer_profile
-from src.tools.scoring_tool import score_customer_value, predict_conversion_probability
+from src.tools.scoring_tool import score_customer_value, score_profile, predict_conversion_probability
 from src.tools.product_tool import recommend_products
 from src.tools.transaction_tool import get_transaction_summary
 from src.tools.message_tool import draft_outreach_message, _rate_for_credit_score, _emi, _fmt_inr
@@ -31,6 +32,13 @@ from src.config import settings
 from src.corporate.router import router as corp_router
 from src.corporate.seed import ensure_seed as _corp_seed
 from src.corporate.routers import ALL as _corp_routers
+from src.branch.portfolio import router as portfolio_router, RetailOwner, retail_portfolio, require_retail_customer, person_fields
+from src.branch.ledger import router as integrity_router, digest as revision_digest
+from src.accounts.models import AppUser
+from src.accounts.deps import current_user
+from src.branch.router import router as branch_router
+from src.branch.ai import router as branch_ai_router
+from src.branch.mcp import router as branch_mcp_router
 from src.accounts.router import router as accounts_router
 from src.accounts.deps import auth_middleware, require_admin
 
@@ -53,6 +61,11 @@ app.add_middleware(
 
 app.middleware("http")(auth_middleware)   # mọi /api/* (trừ health/auth) đều yêu cầu đăng nhập
 app.include_router(accounts_router)
+app.include_router(branch_router)
+app.include_router(portfolio_router)
+app.include_router(integrity_router)
+app.include_router(branch_ai_router)
+app.include_router(branch_mcp_router)
 app.include_router(corp_router)
 for _r in _corp_routers:
     app.include_router(_r)
@@ -107,11 +120,17 @@ def list_customers(
     min_balance: Optional[float] = None,
     search: Optional[str] = None,
     limit: int = Query(60, le=200),
-    offset: int = 0,
+    offset: int = Query(0, ge=0),
+    owner: Optional[str] = None,
+    user=Depends(current_user),
 ):
     session = SessionLocal()
     try:
-        q = session.query(Customer)
+        q = retail_portfolio(session,user).outerjoin(AppUser, AppUser.id == RetailOwner.owner_id)
+        if owner == "unassigned":
+            q = q.filter(RetailOwner.owner_id.is_(None))
+        elif owner == "mine":
+            q = q.filter(RetailOwner.owner_id == user.id)
         if segment:
             q = q.filter(Customer.segment == segment.lower())
         if city:
@@ -126,31 +145,34 @@ def list_customers(
             q = q.filter(Customer.monthly_avg_balance >= min_balance)
         if search:
             q = q.filter(
+                Customer.customer_id.ilike(f"%{search}%") |
                 Customer.name.ilike(f"%{search}%") |
                 Customer.city.ilike(f"%{search}%") |
                 Customer.occupation.ilike(f"%{search}%")
             )
         total = q.count()
-        customers = q.offset(offset).limit(limit).all()
+        customers = q.add_columns(AppUser.full_name, RetailOwner.owner_id).order_by(Customer.name,Customer.customer_id).offset(offset).limit(limit).all()
         return {
             "total": total,
             "limit": limit,
             "offset": offset,
-            "items": [_customer_to_dict(c) for c in customers],
+            "items": [_customer_to_dict(c) | {"owner_name":name,"owner_id":uid,"revision":revision_digest(person_fields(c))} for c,name,uid in customers],
         }
     finally:
         session.close()
 
 
-@app.get("/api/customers/{customer_id}")
-def get_customer(customer_id: str):
-    profile = get_customer_profile(customer_id)
-    if not profile:
-        raise HTTPException(404, f"Customer {customer_id} not found")
-    return profile
+@app.get("/api/customers/{customer_id}", dependencies=[Depends(require_retail_customer)])
+def get_customer(customer_id: str, user=Depends(current_user), db=Depends(get_db)):
+    row = retail_portfolio(db,user).outerjoin(AppUser, AppUser.id==RetailOwner.owner_id).add_columns(AppUser.full_name,RetailOwner.owner_id).filter(Customer.customer_id==customer_id).first()
+    if not row:
+        raise HTTPException(404,"Không tìm thấy khách hàng")
+    c,name,uid=row
+    return _customer_to_dict(c) | {"owner_name":name,"owner_id":uid,"revision":revision_digest(person_fields(c)),
+                                  "created_at":c.created_at.isoformat() if c.created_at else None}
 
 
-@app.get("/api/customers/{customer_id}/transactions")
+@app.get("/api/customers/{customer_id}/transactions", dependencies=[Depends(require_retail_customer)])
 def customer_transactions(customer_id: str, days: int = 90, limit: int = 30):
     session = SessionLocal()
     try:
@@ -177,7 +199,7 @@ def customer_transactions(customer_id: str, days: int = 90, limit: int = 30):
         session.close()
 
 
-@app.get("/api/customers/{customer_id}/score")
+@app.get("/api/customers/{customer_id}/score", dependencies=[Depends(require_retail_customer)])
 def customer_score(customer_id: str):
     result = score_customer_value(customer_id)
     if "error" in result:
@@ -185,7 +207,7 @@ def customer_score(customer_id: str):
     return result
 
 
-@app.get("/api/customers/{customer_id}/recommendations")
+@app.get("/api/customers/{customer_id}/recommendations", dependencies=[Depends(require_retail_customer)])
 def customer_recommendations(customer_id: str):
     result = recommend_products(customer_id)
     if "error" in result:
@@ -1794,7 +1816,7 @@ def get_reply_rates():
         session.close()
 
 
-@app.get("/api/customers/{customer_id}/intelligence")
+@app.get("/api/customers/{customer_id}/intelligence", dependencies=[Depends(require_retail_customer)])
 def get_customer_intelligence(customer_id: str):
     """Full customer intelligence: life events + churn signals + cross-sell opportunities + behavioral signals."""
     from src.tools.scoring_tool import detect_life_events, get_behavioral_signals, detect_churn_signals, detect_cross_sell_opportunities
@@ -1866,11 +1888,7 @@ def whatsapp_status():
 
 def _customer_to_dict(c: Customer) -> dict:
     products_held = sum([c.has_credit_card, c.has_personal_loan, c.has_home_loan, c.has_fd])
-    # Simple CLV score inline (avoid per-row DB queries)
-    income_norm = min((c.annual_income or 0) / 5_000_000, 1.0)
-    balance_norm = min((c.monthly_avg_balance or 0) / 1_000_000, 1.0)
-    credit_norm = ((c.credit_score or 550) - 550) / 350
-    score = round((income_norm * 0.3 + balance_norm * 0.3 + credit_norm * 0.4) * 100, 1)
+    score = score_profile(c)["score"]
     return {
         "customer_id": c.customer_id,
         "name": c.name,

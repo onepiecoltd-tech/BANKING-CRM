@@ -50,7 +50,7 @@ function Inner() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={t("Phân công khách hàng ↔ CBBH", "Assign customers ↔ RMs")}
+        title={t("Phân công khách doanh nghiệp", "Assign corporate customers")}
       />
       {done && <div className="text-sm rounded-lg bg-success/10 text-success px-3 py-2">{done}</div>}
       <ErrBox error={sum.error} />

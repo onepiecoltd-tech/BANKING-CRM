@@ -379,6 +379,11 @@ def parse_pdf_or_image(data: bytes, target: str, kind: str, ocr: str, allow_clou
                 pass
         lines = [re.split(r"\s{2,}|\t|\|", ln.strip()) for ln in text.splitlines() if ln.strip()]
         t = _lines_to_table([[c for c in l if c] for l in lines], target)
+        if not t:
+            # Positioned cells may be separate PDF text objects on the same visual row.
+            layout = "\n".join(page.get_text("text", sort=True) for page in doc)
+            t = _lines_to_table([re.split(r"\s{2,}|\t|\|", row.strip())
+                                 for row in layout.splitlines() if row.strip()], target)
         if t:
             return {"method": "pdf-text", "sheets": [], "sheet": None, "columns": t[0], "rows": t[1], "warnings": warnings}
         r = _text_to_record(text, target)

@@ -24,7 +24,7 @@ if (typeof window !== "undefined" && !(window as any).__crmFetchPatched) {
   const orig = window.fetch.bind(window);
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-    if (!API_RE.test(url)) return orig(input, init);
+    if (init?.credentials === "omit" || !API_RE.test(url)) return orig(input, init);
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
     const tok = getToken();
     if (tok && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${tok}`);
@@ -126,11 +126,11 @@ function Brand() {
   return (
     <div className="flex items-center justify-center gap-2.5 mb-5">
       <div className="w-10 h-10 rounded-xl gradient-primary grid place-items-center shadow-glow">
-        <span className="font-display font-bold text-primary-foreground">B</span>
+        <span className="font-display font-bold text-primary-foreground">cb</span>
       </div>
       <div className="leading-tight text-left">
-        <div className="font-display font-semibold">BankingRM</div>
-        <div className="text-[10px] uppercase tracking-wider text-muted-foreground">CRM Doanh nghiệp & Cá nhân</div>
+        <div className="font-display font-semibold">craft<span className="text-primary">byte</span></div>
+        <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{t("Văn phòng chi nhánh","Branch office")}</div>
       </div>
     </div>
   );

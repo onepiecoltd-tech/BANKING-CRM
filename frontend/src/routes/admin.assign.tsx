@@ -1,4 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { AssignPage } from "@/components/pages/admin/AssignPage";
-
-export const Route = createFileRoute("/admin/assign")({ component: AssignPage });
+import { createFileRoute, redirect } from "@tanstack/react-router";
+export const Route = createFileRoute("/admin/assign")({
+  beforeLoad: () => {
+    throw redirect({ to: "/corp/assign", replace: true });
+  },
+});

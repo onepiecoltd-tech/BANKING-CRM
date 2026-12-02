@@ -14,6 +14,8 @@ from .seed import ensure_seed
 from .access import rm_filter, visible_ids, get_customer_or_403, get_settings, is_admin, rm_accounts, NO_RM
 from src.accounts.deps import current_user, require_admin, client_ip
 from src.accounts.service import audit
+from src.branch.ai import Provider
+from src.branch.ledger import digest
 
 router = APIRouter(prefix="/api/corp", tags=["corporate"])
 
@@ -274,7 +276,7 @@ def customer_detail(cid: str, user=Depends(current_user)):
         inter = [{"date": r.date.isoformat(), "channel": r.channel, "summary": r.summary, "outcome": r.outcome}
                  for r in db.query(CorpInteraction).filter_by(customer_id=cid).order_by(CorpInteraction.date.desc())]
         opps = [_opp(o) for o in db.query(CorpOpportunity).filter_by(customer_id=cid)]
-        return {"customer": c, "monthly": ms, "analysis": a,
+        return {"customer": {**c,"revision":digest(c)}, "monthly": ms, "analysis": a,
                 "products": {k: v for k, v in PRODUCTS.items()}, "interactions": inter, "opportunities": opps}
     finally:
         db.close()
@@ -406,6 +408,7 @@ def patch_opp(oid: int, body: OppPatch, request: Request, user=Depends(current_u
 
 # ── assistant ────────────────────────────────────────────────────────────────
 class AgentIn(BaseModel):
+    provider: Provider | None = None
     query: str
     use_llm: bool = True
     rm_name: str = "Chuyên viên QHKH"
@@ -452,7 +455,7 @@ def run_agent(body: AgentIn, user=Depends(current_user)):
         answer = agent.template_answer(f, len(matched), shown)
         llm_used, llm_error = False, None
         if body.use_llm and shown:
-            text, err = agent.llm_summary(body.query, f, len(matched), shown)
+            text, err = agent.llm_summary(body.query, f, len(matched), shown, body.provider)
             if text:
                 answer, llm_used = text, True
             llm_error = err

@@ -214,7 +214,7 @@ def llm_complete(prompt: str, max_tokens: int = 500, temperature: float = 0.3):
         return None, f"{type(e).__name__}: {str(e)[:160]}"
 
 
-def llm_summary(query: str, f: dict, total: int, shown: list):
+def llm_summary(query: str, f: dict, total: int, shown: list, provider=None):
     """Optional LLM polish. Returns (text|None, error|None)."""
     rows = "\n".join(
         f"- {s['name']} ({s['ownership']}{', ' + s['investor_country'] if s['investor_country'] else ''}, {s['industry']}, {s['province']}): "
@@ -225,4 +225,11 @@ def llm_summary(query: str, f: dict, total: int, shown: list):
         "Không bịa số liệu, không hứa hạn mức/lãi suất.\n\n"
         f"Yêu cầu của RM: {query}\nTiêu chí đã áp dụng: {'; '.join(describe_filters(f))}\nTổng số phù hợp: {total}\nDanh sách:\n{rows}"
     )
+    if provider:
+        from fastapi import HTTPException
+        from src.branch.ai import complete
+        try:
+            return complete(provider, prompt), None
+        except HTTPException as exc:
+            return None, exc.detail
     return llm_complete(prompt)

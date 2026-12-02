@@ -12,6 +12,12 @@ class Settings(BaseSettings):
     # LLM Configuration
     llm_backend: Literal["gemini", "ollama", "nvidia"] = "ollama"
     gemini_api_key: str = ""
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4.1-mini"
+    anthropic_api_key: str = ""
+    anthropic_model: str = "claude-sonnet-4-6"
+    branch_gemini_model: str = "gemini-2.5-flash"
+    branch_public_mcp: bool = False
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "gemma3:4b"
     nvidia_api_key: str = ""

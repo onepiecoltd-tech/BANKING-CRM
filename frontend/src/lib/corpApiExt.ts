@@ -13,7 +13,7 @@ const qs = (p: Record<string, string | number | boolean | undefined | null>) => 
   return s ? `?${s}` : "";
 };
 // các endpoint ngoài /api/corp
-async function raw<T>(path: string, init?: RequestInit): Promise<T> {
+export async function raw<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
@@ -25,6 +25,7 @@ const jsonInit = (method: string, body: unknown): RequestInit => ({ method, head
 
 // ── nhập liệu khách hàng ────────────────────────────────────────────────────
 export interface CustomerForm {
+  lifecycle?:string;
   name: string; name_zh?: string | null; tax_code?: string | null; ownership: string; investor_country?: string | null; industry: string; province: string;
   industrial_zone?: string | null; employees: number; annual_revenue_bn: number; total_assets_bn: number; equity_bn: number; export_usd_m: number; import_usd_m: number;
   fx_exposure_usd_m: number; casa_balance_bn: number; deposit_bn: number; loan_outstanding_bn: number; credit_limit_bn: number; limit_expiry?: string | null;
@@ -114,7 +115,7 @@ export interface AssignmentSummary {
   total: number; accounts: (RmAccount & RmLoad)[]; unassigned: RmLoad;
   unmatched: ({ rm_name: string; inactive_user: string | null } & RmLoad)[]; unmatched_total: number;
 }
-export interface AssignResult { matched: number; already: number; moved: number; from: { rm_name: string; count: number }[]; dry_run?: boolean }
+export interface AssignResult { matched: number; already: number; moved: number; from: { rm_name: string; count: number }[]; dry_run?: boolean; revision?: string }
 export const NO_RM = "__none__";
 
 export type CleanupGroup = Record<string, number> & { total: number };
@@ -134,10 +135,10 @@ export const corpX = {
     j<LookupPending[]>(`/lookup/pending${qs(b)}`).then((items) => ({ items })),
   // phân công
   assignment: () => j<AssignmentSummary>("/admin/assignment"),
-  assign: (b: { to_rm: string; customer_ids?: string[]; filters?: Record<string, string>; dry_run?: boolean }) => post<AssignResult>("/admin/assign", b),
+  assign: (b: { to_rm: string; customer_ids?: string[]; filters?: Record<string, string>; dry_run?: boolean; preview_revision?: string }) => post<AssignResult>("/admin/assign", b),
   // khách hàng
   createCustomer: (b: CustomerForm) => post<{ customer_id: string }>("/customers", b),
-  updateCustomer: (id: string, b: CustomerForm) => put<{ ok: boolean }>(`/customers/${id}`, b),
+  updateCustomer: (id: string, b: CustomerForm, revision: string) => j<{ ok: boolean }>(`/customers/${id}`, { method:"PUT",headers:{"Content-Type":"application/json","If-Match":revision},body:JSON.stringify(b) }),
   deleteCustomer: (id: string) => del<{ ok: boolean }>(`/customers/${id}`),
   reassign: (b: { customer_ids?: string[]; from_rm?: string; to_rm: string }) => post<{ moved: number }>("/customers/reassign", b),
   // tiếp cận

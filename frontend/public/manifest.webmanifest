@@ -1,14 +1,14 @@
 {
-  "name": "CRM Khách hàng Doanh nghiệp",
+  "name": "Craftbyte · Quản lý chi nhánh",
   "short_name": "CRM",
-  "description": "Theo dõi khách hàng mới, cơ hội và tiếp cận — dành cho Chuyên viên Quan hệ Khách hàng",
+  "description": "Điều hành chi nhánh, khách hàng và công việc theo phòng nghiệp vụ",
   "lang": "vi",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0b1220",
-  "theme_color": "#0b1220",
+  "background_color": "#15130f",
+  "theme_color": "#15130f",
   "icons": [
     {
       "src": "/icon-192.png",

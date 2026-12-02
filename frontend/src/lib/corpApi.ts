@@ -88,7 +88,7 @@ export const corp = {
   opportunities: () => j<{ stages: string[]; by_stage: Record<string, Opportunity[]>; totals: Record<string, number> }>("/opportunities"),
   createOpp: (body: { customer_id: string; product: string }) => post<Opportunity>("/opportunities", body),
   patchOpp: (id: number, body: { stage?: string; next_action?: string }) => patch<Opportunity>(`/opportunities/${id}`, body),
-  agent: (body: { query: string; use_llm: boolean; rm_name?: string }) => post<AgentResult>("/agent", body),
+  agent: (body: { provider?: import("./branch").Provider; query: string; use_llm: boolean; rm_name?: string }) => post<AgentResult>("/agent", body),
 };
 
 export { j as _get, post as _post, patch as _patch };

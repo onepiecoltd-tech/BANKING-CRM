@@ -22,6 +22,9 @@ def recommend_products(customer_id: str) -> Dict[str, Any]:
         if not customer:
             return {"error": f"Customer {customer_id} not found"}
         
+        if customer.annual_income is None:
+            return {"customer_id": customer_id, "total_recommendations": 0, "recommendations": []}
+
         # Get all products
         all_products = session.query(Product).all()
         

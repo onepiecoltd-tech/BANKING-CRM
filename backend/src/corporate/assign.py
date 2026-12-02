@@ -8,10 +8,11 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Depends, Request
 from pydantic import BaseModel
-from sqlalchemy import func
+from sqlalchemy import func, text
 
 from src.database import SessionLocal
 from src.accounts.deps import require_admin, client_ip
+from src.branch.ledger import append_receipt, digest
 from src.accounts.service import audit
 from .models import CorpCustomer
 from .access import rm_accounts, active_rm_names, NO_RM
@@ -60,6 +61,7 @@ class AssignIn(BaseModel):
     customer_ids: Optional[list[str]] = None
     filters: Optional[dict] = None          # cùng tham số với danh sách KH; rm="__none__" = chưa phân công
     dry_run: bool = False
+    preview_revision: str | None = None
 
 
 def resolve_ids(db, admin, body: AssignIn) -> list[str]:
@@ -80,6 +82,8 @@ def assign(body: AssignIn, request: Request, admin=Depends(require_admin)):
     to = (body.to_rm or "").strip()
     db = SessionLocal()
     try:
+        if not body.dry_run:
+            db.execute(text('BEGIN IMMEDIATE'))
         if to not in active_rm_names(db):
             raise HTTPException(400, "Cán bộ nhận phải có tài khoản đang hoạt động (tạo ở Quản trị → Người dùng)")
         ids = resolve_ids(db, admin, body)
@@ -93,10 +97,17 @@ def assign(body: AssignIn, request: Request, admin=Depends(require_admin)):
             from_counts[current[c] or ""] += 1
         summary = {"matched": len(current), "already": len(current) - len(todo), "moved": len(todo),
                    "from": [{"rm_name": k, "count": v} for k, v in sorted(from_counts.items(), key=lambda kv: -kv[1])]}
+        if body.customer_ids and set(ids) != set(current):
+            raise HTTPException(422, "Danh sách có mã không thuộc khách hàng doanh nghiệp")
+        revision = digest({"owners": current, "to": to})
         if body.dry_run:
-            return {**summary, "dry_run": True}
+            return {**summary, "dry_run": True, "revision": revision}
+        if body.preview_revision is not None and body.preview_revision != revision:
+            raise HTTPException(409, "Danh mục đã thay đổi. Kiểm tra lại số liệu trước khi xác nhận.")
         for i in range(0, len(todo), CHUNK):
             db.query(CorpCustomer).filter(CorpCustomer.customer_id.in_(todo[i:i + CHUNK])).update({CorpCustomer.rm_name: to}, synchronize_session=False)
+        if todo:
+            append_receipt(db,admin,"corporate.assign",{"ids":sorted(todo),"from":current,"to":to})
         db.commit()
         src = ", ".join(f"{(x['rm_name'] or 'chưa phân công')}: {x['count']}" for x in summary["from"][:6])
         audit(admin, "customer.assign", "customer", None, f"{summary['moved']} KH → {to} (từ {src})"[:480], client_ip(request))
