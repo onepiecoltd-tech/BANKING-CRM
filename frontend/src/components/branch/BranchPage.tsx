@@ -205,8 +205,8 @@ export function BranchPage() {
                           <button onClick={() => showTasks("all", d.code)}>
                             {t(d.name, d.english)}
                           </button>
-                          {(isAdmin || d.code !== "hr") && (
-                            <Link to={d.path} className="dept-link">
+                          {(
+                            <Link to="/departments/$code" params={{code:d.code}} className="dept-link">
                               {t("Mở nghiệp vụ", "Open workspace")}
                             </Link>
                           )}

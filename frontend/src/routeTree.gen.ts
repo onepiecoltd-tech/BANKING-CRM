@@ -11,16 +11,21 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WorkspaceRouteImport } from './routes/workspace'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as RetailInsightsRouteImport } from './routes/retail-insights'
 import { Route as RetailRouteImport } from './routes/retail'
 import { Route as ReasoningRouteImport } from './routes/reasoning'
 import { Route as OutreachRouteImport } from './routes/outreach'
+import { Route as IntegrityRouteImport } from './routes/integrity'
 import { Route as CustomersRouteImport } from './routes/customers'
 import { Route as ConversationsRouteImport } from './routes/conversations'
 import { Route as CampaignRouteImport } from './routes/campaign'
 import { Route as BranchAiRouteImport } from './routes/branch-ai'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
+import { Route as AdministrationRouteImport } from './routes/administration'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CorpIndexRouteImport } from './routes/corp.index'
+import { Route as RetailAssignRouteImport } from './routes/retail_.assign'
+import { Route as DepartmentsCodeRouteImport } from './routes/departments.$code'
 import { Route as CorpSettingsRouteImport } from './routes/corp.settings'
 import { Route as CorpReasoningRouteImport } from './routes/corp.reasoning'
 import { Route as CorpPipelineRouteImport } from './routes/corp.pipeline'
@@ -29,6 +34,7 @@ import { Route as CorpImportRouteImport } from './routes/corp.import'
 import { Route as CorpCustomersRouteImport } from './routes/corp.customers'
 import { Route as CorpConversationsRouteImport } from './routes/corp.conversations'
 import { Route as CorpCampaignsRouteImport } from './routes/corp.campaigns'
+import { Route as CorpAssignRouteImport } from './routes/corp.assign'
 import { Route as CorpAnalyticsRouteImport } from './routes/corp.analytics'
 import { Route as CorpAgentRouteImport } from './routes/corp.agent'
 import { Route as AdminUsersRouteImport } from './routes/admin.users'
@@ -44,6 +50,11 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RetailInsightsRoute = RetailInsightsRouteImport.update({
+  id: '/retail-insights',
+  path: '/retail-insights',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RetailRoute = RetailRouteImport.update({
   id: '/retail',
   path: '/retail',
@@ -57,6 +68,11 @@ const ReasoningRoute = ReasoningRouteImport.update({
 const OutreachRoute = OutreachRouteImport.update({
   id: '/outreach',
   path: '/outreach',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const IntegrityRoute = IntegrityRouteImport.update({
+  id: '/integrity',
+  path: '/integrity',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CustomersRoute = CustomersRouteImport.update({
@@ -84,6 +100,11 @@ const AnalyticsRoute = AnalyticsRouteImport.update({
   path: '/analytics',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdministrationRoute = AdministrationRouteImport.update({
+  id: '/administration',
+  path: '/administration',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
@@ -92,6 +113,16 @@ const IndexRoute = IndexRouteImport.update({
 const CorpIndexRoute = CorpIndexRouteImport.update({
   id: '/corp/',
   path: '/corp/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RetailAssignRoute = RetailAssignRouteImport.update({
+  id: '/retail_/assign',
+  path: '/retail/assign',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DepartmentsCodeRoute = DepartmentsCodeRouteImport.update({
+  id: '/departments/$code',
+  path: '/departments/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CorpSettingsRoute = CorpSettingsRouteImport.update({
@@ -134,6 +165,11 @@ const CorpCampaignsRoute = CorpCampaignsRouteImport.update({
   path: '/corp/campaigns',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CorpAssignRoute = CorpAssignRouteImport.update({
+  id: '/corp/assign',
+  path: '/corp/assign',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CorpAnalyticsRoute = CorpAnalyticsRouteImport.update({
   id: '/corp/analytics',
   path: '/corp/analytics',
@@ -157,20 +193,24 @@ const AdminAssignRoute = AdminAssignRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/administration': typeof AdministrationRoute
   '/analytics': typeof AnalyticsRoute
   '/branch-ai': typeof BranchAiRoute
   '/campaign': typeof CampaignRoute
   '/conversations': typeof ConversationsRoute
   '/customers': typeof CustomersRoute
+  '/integrity': typeof IntegrityRoute
   '/outreach': typeof OutreachRoute
   '/reasoning': typeof ReasoningRoute
   '/retail': typeof RetailRoute
+  '/retail-insights': typeof RetailInsightsRoute
   '/settings': typeof SettingsRoute
   '/workspace': typeof WorkspaceRoute
   '/admin/assign': typeof AdminAssignRoute
   '/admin/users': typeof AdminUsersRoute
   '/corp/agent': typeof CorpAgentRoute
   '/corp/analytics': typeof CorpAnalyticsRoute
+  '/corp/assign': typeof CorpAssignRoute
   '/corp/campaigns': typeof CorpCampaignsRoute
   '/corp/conversations': typeof CorpConversationsRoute
   '/corp/customers': typeof CorpCustomersRoute
@@ -179,24 +219,30 @@ export interface FileRoutesByFullPath {
   '/corp/pipeline': typeof CorpPipelineRoute
   '/corp/reasoning': typeof CorpReasoningRoute
   '/corp/settings': typeof CorpSettingsRoute
+  '/departments/$code': typeof DepartmentsCodeRoute
+  '/retail/assign': typeof RetailAssignRoute
   '/corp/': typeof CorpIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/administration': typeof AdministrationRoute
   '/analytics': typeof AnalyticsRoute
   '/branch-ai': typeof BranchAiRoute
   '/campaign': typeof CampaignRoute
   '/conversations': typeof ConversationsRoute
   '/customers': typeof CustomersRoute
+  '/integrity': typeof IntegrityRoute
   '/outreach': typeof OutreachRoute
   '/reasoning': typeof ReasoningRoute
   '/retail': typeof RetailRoute
+  '/retail-insights': typeof RetailInsightsRoute
   '/settings': typeof SettingsRoute
   '/workspace': typeof WorkspaceRoute
   '/admin/assign': typeof AdminAssignRoute
   '/admin/users': typeof AdminUsersRoute
   '/corp/agent': typeof CorpAgentRoute
   '/corp/analytics': typeof CorpAnalyticsRoute
+  '/corp/assign': typeof CorpAssignRoute
   '/corp/campaigns': typeof CorpCampaignsRoute
   '/corp/conversations': typeof CorpConversationsRoute
   '/corp/customers': typeof CorpCustomersRoute
@@ -205,25 +251,31 @@ export interface FileRoutesByTo {
   '/corp/pipeline': typeof CorpPipelineRoute
   '/corp/reasoning': typeof CorpReasoningRoute
   '/corp/settings': typeof CorpSettingsRoute
+  '/departments/$code': typeof DepartmentsCodeRoute
+  '/retail/assign': typeof RetailAssignRoute
   '/corp': typeof CorpIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/administration': typeof AdministrationRoute
   '/analytics': typeof AnalyticsRoute
   '/branch-ai': typeof BranchAiRoute
   '/campaign': typeof CampaignRoute
   '/conversations': typeof ConversationsRoute
   '/customers': typeof CustomersRoute
+  '/integrity': typeof IntegrityRoute
   '/outreach': typeof OutreachRoute
   '/reasoning': typeof ReasoningRoute
   '/retail': typeof RetailRoute
+  '/retail-insights': typeof RetailInsightsRoute
   '/settings': typeof SettingsRoute
   '/workspace': typeof WorkspaceRoute
   '/admin/assign': typeof AdminAssignRoute
   '/admin/users': typeof AdminUsersRoute
   '/corp/agent': typeof CorpAgentRoute
   '/corp/analytics': typeof CorpAnalyticsRoute
+  '/corp/assign': typeof CorpAssignRoute
   '/corp/campaigns': typeof CorpCampaignsRoute
   '/corp/conversations': typeof CorpConversationsRoute
   '/corp/customers': typeof CorpCustomersRoute
@@ -232,26 +284,32 @@ export interface FileRoutesById {
   '/corp/pipeline': typeof CorpPipelineRoute
   '/corp/reasoning': typeof CorpReasoningRoute
   '/corp/settings': typeof CorpSettingsRoute
+  '/departments/$code': typeof DepartmentsCodeRoute
+  '/retail_/assign': typeof RetailAssignRoute
   '/corp/': typeof CorpIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/administration'
     | '/analytics'
     | '/branch-ai'
     | '/campaign'
     | '/conversations'
     | '/customers'
+    | '/integrity'
     | '/outreach'
     | '/reasoning'
     | '/retail'
+    | '/retail-insights'
     | '/settings'
     | '/workspace'
     | '/admin/assign'
     | '/admin/users'
     | '/corp/agent'
     | '/corp/analytics'
+    | '/corp/assign'
     | '/corp/campaigns'
     | '/corp/conversations'
     | '/corp/customers'
@@ -260,24 +318,30 @@ export interface FileRouteTypes {
     | '/corp/pipeline'
     | '/corp/reasoning'
     | '/corp/settings'
+    | '/departments/$code'
+    | '/retail/assign'
     | '/corp/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/administration'
     | '/analytics'
     | '/branch-ai'
     | '/campaign'
     | '/conversations'
     | '/customers'
+    | '/integrity'
     | '/outreach'
     | '/reasoning'
     | '/retail'
+    | '/retail-insights'
     | '/settings'
     | '/workspace'
     | '/admin/assign'
     | '/admin/users'
     | '/corp/agent'
     | '/corp/analytics'
+    | '/corp/assign'
     | '/corp/campaigns'
     | '/corp/conversations'
     | '/corp/customers'
@@ -286,24 +350,30 @@ export interface FileRouteTypes {
     | '/corp/pipeline'
     | '/corp/reasoning'
     | '/corp/settings'
+    | '/departments/$code'
+    | '/retail/assign'
     | '/corp'
   id:
     | '__root__'
     | '/'
+    | '/administration'
     | '/analytics'
     | '/branch-ai'
     | '/campaign'
     | '/conversations'
     | '/customers'
+    | '/integrity'
     | '/outreach'
     | '/reasoning'
     | '/retail'
+    | '/retail-insights'
     | '/settings'
     | '/workspace'
     | '/admin/assign'
     | '/admin/users'
     | '/corp/agent'
     | '/corp/analytics'
+    | '/corp/assign'
     | '/corp/campaigns'
     | '/corp/conversations'
     | '/corp/customers'
@@ -312,25 +382,31 @@ export interface FileRouteTypes {
     | '/corp/pipeline'
     | '/corp/reasoning'
     | '/corp/settings'
+    | '/departments/$code'
+    | '/retail_/assign'
     | '/corp/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdministrationRoute: typeof AdministrationRoute
   AnalyticsRoute: typeof AnalyticsRoute
   BranchAiRoute: typeof BranchAiRoute
   CampaignRoute: typeof CampaignRoute
   ConversationsRoute: typeof ConversationsRoute
   CustomersRoute: typeof CustomersRoute
+  IntegrityRoute: typeof IntegrityRoute
   OutreachRoute: typeof OutreachRoute
   ReasoningRoute: typeof ReasoningRoute
   RetailRoute: typeof RetailRoute
+  RetailInsightsRoute: typeof RetailInsightsRoute
   SettingsRoute: typeof SettingsRoute
   WorkspaceRoute: typeof WorkspaceRoute
   AdminAssignRoute: typeof AdminAssignRoute
   AdminUsersRoute: typeof AdminUsersRoute
   CorpAgentRoute: typeof CorpAgentRoute
   CorpAnalyticsRoute: typeof CorpAnalyticsRoute
+  CorpAssignRoute: typeof CorpAssignRoute
   CorpCampaignsRoute: typeof CorpCampaignsRoute
   CorpConversationsRoute: typeof CorpConversationsRoute
   CorpCustomersRoute: typeof CorpCustomersRoute
@@ -339,6 +415,8 @@ export interface RootRouteChildren {
   CorpPipelineRoute: typeof CorpPipelineRoute
   CorpReasoningRoute: typeof CorpReasoningRoute
   CorpSettingsRoute: typeof CorpSettingsRoute
+  DepartmentsCodeRoute: typeof DepartmentsCodeRoute
+  RetailAssignRoute: typeof RetailAssignRoute
   CorpIndexRoute: typeof CorpIndexRoute
 }
 
@@ -356,6 +434,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/retail-insights': {
+      id: '/retail-insights'
+      path: '/retail-insights'
+      fullPath: '/retail-insights'
+      preLoaderRoute: typeof RetailInsightsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/retail': {
@@ -377,6 +462,13 @@ declare module '@tanstack/react-router' {
       path: '/outreach'
       fullPath: '/outreach'
       preLoaderRoute: typeof OutreachRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/integrity': {
+      id: '/integrity'
+      path: '/integrity'
+      fullPath: '/integrity'
+      preLoaderRoute: typeof IntegrityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/customers': {
@@ -414,6 +506,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AnalyticsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/administration': {
+      id: '/administration'
+      path: '/administration'
+      fullPath: '/administration'
+      preLoaderRoute: typeof AdministrationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/': {
       id: '/'
       path: '/'
@@ -426,6 +525,20 @@ declare module '@tanstack/react-router' {
       path: '/corp'
       fullPath: '/corp/'
       preLoaderRoute: typeof CorpIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/retail_/assign': {
+      id: '/retail_/assign'
+      path: '/retail/assign'
+      fullPath: '/retail/assign'
+      preLoaderRoute: typeof RetailAssignRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/departments/$code': {
+      id: '/departments/$code'
+      path: '/departments/$code'
+      fullPath: '/departments/$code'
+      preLoaderRoute: typeof DepartmentsCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/corp/settings': {
@@ -484,6 +597,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CorpCampaignsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/corp/assign': {
+      id: '/corp/assign'
+      path: '/corp/assign'
+      fullPath: '/corp/assign'
+      preLoaderRoute: typeof CorpAssignRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/corp/analytics': {
       id: '/corp/analytics'
       path: '/corp/analytics'
@@ -517,20 +637,24 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdministrationRoute: AdministrationRoute,
   AnalyticsRoute: AnalyticsRoute,
   BranchAiRoute: BranchAiRoute,
   CampaignRoute: CampaignRoute,
   ConversationsRoute: ConversationsRoute,
   CustomersRoute: CustomersRoute,
+  IntegrityRoute: IntegrityRoute,
   OutreachRoute: OutreachRoute,
   ReasoningRoute: ReasoningRoute,
   RetailRoute: RetailRoute,
+  RetailInsightsRoute: RetailInsightsRoute,
   SettingsRoute: SettingsRoute,
   WorkspaceRoute: WorkspaceRoute,
   AdminAssignRoute: AdminAssignRoute,
   AdminUsersRoute: AdminUsersRoute,
   CorpAgentRoute: CorpAgentRoute,
   CorpAnalyticsRoute: CorpAnalyticsRoute,
+  CorpAssignRoute: CorpAssignRoute,
   CorpCampaignsRoute: CorpCampaignsRoute,
   CorpConversationsRoute: CorpConversationsRoute,
   CorpCustomersRoute: CorpCustomersRoute,
@@ -539,6 +663,8 @@ const rootRouteChildren: RootRouteChildren = {
   CorpPipelineRoute: CorpPipelineRoute,
   CorpReasoningRoute: CorpReasoningRoute,
   CorpSettingsRoute: CorpSettingsRoute,
+  DepartmentsCodeRoute: DepartmentsCodeRoute,
+  RetailAssignRoute: RetailAssignRoute,
   CorpIndexRoute: CorpIndexRoute,
 }
 export const routeTree = rootRouteImport

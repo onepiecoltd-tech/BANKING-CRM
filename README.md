@@ -17,6 +17,14 @@ Dashboard phân biệt việc quá hạn, đến hạn hôm nay, đến hạn tr
 
 Quản lý giao và điều chuyển việc theo phòng, cán bộ và hạn xử lý. Nhân viên tạo việc cho mình và cập nhật tiến độ việc được giao. Hệ thống kiểm tra phiên bản khi hai người cùng sửa. Trang cá nhân ở `/retail`, doanh nghiệp ở `/corp`, kết nối AI ở `/branch-ai`.
 
+### Hồ sơ tập trung và lịch sử thay đổi
+
+Vòng điều hướng bên trái mở tám phòng. Từng phòng có bảng việc, người phụ trách và hạn xử lý. Công việc có thể liên kết tới hồ sơ cá nhân hoặc doanh nghiệp bằng mã khách hàng. Tên hiển thị được đọc từ hồ sơ gốc. Các trang phân công ở `/retail/assign` và `/corp/assign` chỉ nhận mã thuộc đúng danh mục. Hồ sơ cá nhân từ phiên bản cũ ở trạng thái chưa phân công cho đến khi quản trị viên chọn cán bộ.
+
+Trong **Quản trị & cài đặt → Đối soát lịch sử thay đổi**, quản trị viên xem người sửa, thời điểm và nội dung đã ghi. Thay đổi hồ sơ qua biểu mẫu, phân công, nhập hồ sơ doanh nghiệp hoặc số liệu tháng và cập nhật công việc được ghi cùng giao dịch SQLite với nhật ký nối tiếp SHA-256. Biểu mẫu CRM kiểm tra phiên bản và báo xung đột nếu dữ liệu nguồn đã đổi. Nhật ký bắt đầu từ lúc nâng cấp.
+
+Để đối chiếu sau khi khôi phục bản sao lưu, lưu riêng số thứ tự và mã SHA-256 rồi nhập lại vào màn hình đối soát. Kiểm tra này xác minh chuỗi nhật ký. Người có toàn quyền sửa tệp cơ sở dữ liệu có thể thay cả nhật ký cùng dữ liệu, vì vậy mốc lưu độc lập có ý nghĩa khi kiểm tra lịch sử. Mỗi chi nhánh dùng cơ sở dữ liệu tập trung hiện có.
+
 ### Chạy bằng Docker Compose
 
 Tại thư mục chứa `docker-compose.yml`, tạo file `.env` riêng với `CRM_SETUP_CODE` ngẫu nhiên trước lần chạy đầu. Các khóa AI là tùy chọn. Chạy `docker compose up -d --build`, mở `http://localhost:1111` và tạo quản trị viên. Dữ liệu nằm trong volume SQLite của CRM. Sử dụng HTTPS cho truy cập từ xa. Xem [hướng dẫn vận hành](DEPLOY.md).

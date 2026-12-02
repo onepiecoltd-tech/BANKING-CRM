@@ -31,56 +31,60 @@ def score_customer_value(customer_id: str) -> Dict[str, Any]:
         if not customer:
             return {"error": f"Customer {customer_id} not found"}
 
-        income_norm  = min((customer.annual_income or 0) / 5_000_000, 1.0)
-        balance_norm = min((customer.monthly_avg_balance or 0) / 1_000_000, 1.0)
-        tenure_norm  = min((customer.relationship_years or 0) / 20, 1.0)
-
-        products_held = sum([
-            bool(customer.has_credit_card),
-            bool(customer.has_personal_loan),
-            bool(customer.has_home_loan),
-            bool(customer.has_fd),
-        ])
-        products_norm = products_held / 4
-
-        credit_score_norm = ((customer.credit_score or 550) - 550) / 350  # range 550–900
-
-        score = (
-            0.20 * income_norm
-            + 0.20 * balance_norm
-            + 0.15 * tenure_norm
-            + 0.15 * products_norm
-            + 0.20 * credit_score_norm
-            + 0.10 * (1 if customer.kyc_status == "verified" else 0)
-        )
-        score_100 = min(score * 100, 100)
-
-        if score_100 >= 75:
-            tier = "High Value"
-        elif score_100 >= 50:
-            tier = "Medium Value"
-        else:
-            tier = "Standard"
-
-        return {
-            "customer_id": customer_id,
-            "score": round(score_100, 2),
-            "tier": tier,
-            "factors": {
-                "income_norm":       round(income_norm, 3),
-                "balance_norm":      round(balance_norm, 3),
-                "tenure_norm":       round(tenure_norm, 3),
-                "products_norm":     round(products_norm, 3),
-                "credit_score_norm": round(credit_score_norm, 3),
-                "kyc_verified":      customer.kyc_status == "verified",
-            },
-            "weights": {
-                "income": 0.20, "balance": 0.20, "tenure": 0.15,
-                "products": 0.15, "credit_score": 0.20, "kyc": 0.10,
-            },
-        }
+        return score_profile(customer)
     finally:
         session.close()
+
+
+def score_profile(customer: Customer) -> Dict[str, Any]:
+    income_norm  = min((customer.annual_income or 0) / 5_000_000, 1.0)
+    balance_norm = min((customer.monthly_avg_balance or 0) / 1_000_000, 1.0)
+    tenure_norm  = min((customer.relationship_years or 0) / 20, 1.0)
+
+    products_held = sum([
+        bool(customer.has_credit_card),
+        bool(customer.has_personal_loan),
+        bool(customer.has_home_loan),
+        bool(customer.has_fd),
+    ])
+    products_norm = products_held / 4
+
+    credit_score_norm = ((customer.credit_score or 550) - 550) / 350  # range 550–900
+
+    score = (
+        0.20 * income_norm
+        + 0.20 * balance_norm
+        + 0.15 * tenure_norm
+        + 0.15 * products_norm
+        + 0.20 * credit_score_norm
+        + 0.10 * (1 if customer.kyc_status == "verified" else 0)
+    )
+    score_100 = min(score * 100, 100)
+
+    if score_100 >= 75:
+        tier = "High Value"
+    elif score_100 >= 50:
+        tier = "Medium Value"
+    else:
+        tier = "Standard"
+
+    return {
+        "customer_id": customer.customer_id,
+        "score": round(score_100, 2),
+        "tier": tier,
+        "factors": {
+            "income_norm":       round(income_norm, 3),
+            "balance_norm":      round(balance_norm, 3),
+            "tenure_norm":       round(tenure_norm, 3),
+            "products_norm":     round(products_norm, 3),
+            "credit_score_norm": round(credit_score_norm, 3),
+            "kyc_verified":      customer.kyc_status == "verified",
+        },
+        "weights": {
+            "income": 0.20, "balance": 0.20, "tenure": 0.15,
+            "products": 0.15, "credit_score": 0.20, "kyc": 0.10,
+        },
+    }
 
 
 # ── Product-ownership map (product_id → Customer boolean attribute name) ───────

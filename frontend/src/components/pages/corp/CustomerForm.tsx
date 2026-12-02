@@ -6,7 +6,7 @@ import { t } from "@/lib/i18n";
 import { Modal, Btn, ErrBox, inputCls, useMeta, useRmOptions, productName } from "./shared";
 
 const EMPTY: CustomerForm = {
-  name: "", name_zh: "", tax_code: "", ownership: "Nội địa", investor_country: "", industry: "", province: "", industrial_zone: "", employees: 0, annual_revenue_bn: 0,
+  lifecycle:"prospect", name: "", name_zh: "", tax_code: "", ownership: "Nội địa", investor_country: "", industry: "", province: "", industrial_zone: "", employees: 0, annual_revenue_bn: 0,
   total_assets_bn: 0, equity_bn: 0, export_usd_m: 0, import_usd_m: 0, fx_exposure_usd_m: 0, casa_balance_bn: 0, deposit_bn: 0, loan_outstanding_bn: 0, credit_limit_bn: 0,
   limit_expiry: "", debt_group: 1, relationship_years: 0, products_held: [], rm_name: "", contact_name: "", contact_name_zh: "", contact_title: "", contact_phone: "",
   contact_email: "", preferred_language: "vi",
@@ -28,6 +28,7 @@ export function CustomerFormDialog({ initial, id, onClose, onSaved }: { initial?
   const { isAdmin } = useAuth();
   const rmOpts = useRmOptions(isAdmin);
   const { data: meta } = useMeta();
+  const [revision] = useState(initial?.revision);
   const [f, setF] = useState<CustomerForm>(() => {
     if (!initial) return { ...EMPTY };
     const o: any = { ...EMPTY };
@@ -40,9 +41,10 @@ export function CustomerFormDialog({ initial, id, onClose, onSaved }: { initial?
       const body: CustomerForm = { ...f, tax_code: f.tax_code || null, limit_expiry: f.limit_expiry || null, name_zh: f.name_zh || null, investor_country: f.ownership === "FDI" ? f.investor_country || null : null,
         industrial_zone: f.industrial_zone || null, contact_name: f.contact_name || null, contact_name_zh: f.contact_name_zh || null, contact_title: f.contact_title || null,
         contact_phone: f.contact_phone || null, contact_email: f.contact_email || null, rm_name: isAdmin ? f.rm_name || null : null };
-      return id ? corpX.updateCustomer(id, body).then(() => ({ customer_id: id })) : corpX.createCustomer(body);
+      return id ? corpX.updateCustomer(id, body, revision).then(() => ({ customer_id: id })) : corpX.createCustomer(body);
     },
-    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["corp"] }); onSaved(r.customer_id); },
+    onError: () => qc.invalidateQueries({queryKey:["corp","customer",id]}),
+    onSuccess: (r) => { qc.invalidateQueries({queryKey:["branch"]}); qc.invalidateQueries({ queryKey: ["corp"] }); onSaved(r.customer_id); },
   });
   const num = (k: keyof CustomerForm, step = "any") => (
     <input type="number" min={0} step={step} className={`${inputCls} w-full`} value={(f[k] as number) || ""} onChange={(e) => set(k, NUM(e.target.value) as never)} placeholder="0" />

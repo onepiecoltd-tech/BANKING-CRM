@@ -25,6 +25,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 // ── Types ────────────────────────────────────────────────────────────────────
 
 export interface ApiCustomer {
+  revision?:string; owner_id?:number|null; owner_name?:string|null;
   customer_id: string;
   name: string;
   age: number;
@@ -171,6 +172,7 @@ export interface WhatsAppStatus {
 
 export const customers = {
   list: (params: {
+    owner?:string;
     segment?: string;
     city?: string;
     min_income?: number;

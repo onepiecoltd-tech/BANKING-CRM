@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 
 from src.database import SessionLocal
 from src.accounts.deps import current_user, require_admin, client_ip
+from src.branch.ledger import append_receipt, digest
+from sqlalchemy import text
 from src.accounts.service import audit
 from .models import (CorpCustomer, CorpMonthly, CorpInteraction, CorpOpportunity, CorpMessage, CorpCampaignTarget,
                      CorpOptOut, customer_dict)
@@ -115,11 +117,14 @@ def create_customer(body: CustomerIn, request: Request, user=Depends(current_use
         raise HTTPException(400, "; ".join(errs))
     db = SessionLocal()
     try:
+        db.execute(text("BEGIN IMMEDIATE"))
         if d["tax_code"] and db.query(CorpCustomer).filter_by(tax_code=d["tax_code"]).first():
             raise HTTPException(409, "Mã số thuế đã tồn tại trong hệ thống")
         d["rm_name"] = (d.get("rm_name") or user.rm_name) if is_admin(user) else user.rm_name
         d["customer_id"] = next_id(db)
-        db.add(CorpCustomer(**d)); db.commit()
+        db.add(CorpCustomer(**d))
+        append_receipt(db,user,"corporate.create",{"id":d["customer_id"],"after":d})
+        db.commit()
         audit(user, "customer.create", "customer", d["customer_id"], d["name"], client_ip(request))
         return {"customer_id": d["customer_id"]}
     finally:
@@ -134,7 +139,11 @@ def update_customer(cid: str, body: CustomerIn, request: Request, user=Depends(c
         raise HTTPException(400, "; ".join(errs))
     db = SessionLocal()
     try:
+        db.execute(text("BEGIN IMMEDIATE"))
         c = get_customer_or_403(db, user, cid)
+        expected = request.headers.get("if-match")
+        if expected and expected != digest(customer_dict(c)):
+            raise HTTPException(409, "Hồ sơ đã thay đổi. Đóng biểu mẫu và tải lại hồ sơ trước khi sửa.")
         if d["tax_code"]:
             dup = db.query(CorpCustomer).filter(CorpCustomer.tax_code == d["tax_code"], CorpCustomer.customer_id != cid).first()
             if dup:
@@ -146,8 +155,11 @@ def update_customer(cid: str, body: CustomerIn, request: Request, user=Depends(c
         before = customer_dict(c)
         for k, v in d.items():
             setattr(c, k, v)
+        after = customer_dict(c)
+        changed = [k for k in d if before.get(k) != after.get(k)]
+        if changed:
+            append_receipt(db,user,"corporate.edit",{"id":cid,"fields":{k:{"before":before.get(k),"after":after.get(k)} for k in changed}})
         db.commit()
-        changed = [k for k, v in d.items() if before.get(k) != (v.isoformat() if isinstance(v, date) else v)]
         audit(user, "customer.update", "customer", cid, ", ".join(changed)[:500], client_ip(request))
         return {"ok": True}
     finally:
@@ -168,7 +180,10 @@ def delete_customer(cid: str, request: Request, admin=Depends(require_admin)):
         if not c:
             raise HTTPException(404, "Không tìm thấy khách hàng")
         name = c.name
-        purge_customers(db, [cid]); db.commit()
+        before = customer_dict(c)
+        purge_customers(db, [cid])
+        append_receipt(db,admin,"corporate.delete",{"id":cid,"before":before})
+        db.commit()
         audit(admin, "customer.delete", "customer", cid, name, client_ip(request))
         return {"ok": True}
     finally:
@@ -189,6 +204,7 @@ def reassign(body: ReassignIn, request: Request, admin=Depends(require_admin)):
     to = (body.to_rm or "").strip()
     db = SessionLocal()
     try:
+        db.execute(text("BEGIN IMMEDIATE"))
         if to not in active_rm_names(db):
             raise HTTPException(400, "Cán bộ nhận phải có tài khoản đang hoạt động (tạo ở Quản trị → Người dùng)")
         q = db.query(CorpCustomer)
@@ -198,7 +214,10 @@ def reassign(body: ReassignIn, request: Request, admin=Depends(require_admin)):
             q = q.filter(or_(CorpCustomer.rm_name.is_(None), CorpCustomer.rm_name == ""))
         else:
             q = q.filter(CorpCustomer.rm_name == body.from_rm)
+        previous = dict(q.with_entities(CorpCustomer.customer_id, CorpCustomer.rm_name).all())
         n = q.update({CorpCustomer.rm_name: to}, synchronize_session=False)
+        if n:
+            append_receipt(db,admin,"corporate.reassign",{"from":previous,"to":to,"count":n})
         db.commit()
         audit(admin, "customer.reassign", "customer", None, f"{n} KH → {to}", client_ip(request))
         return {"moved": n}

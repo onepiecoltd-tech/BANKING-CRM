@@ -6,9 +6,9 @@ DEPARTMENTS = [
     ("credit", "Hỗ trợ tín dụng & tài sản bảo đảm", "Credit support", "/corp/pipeline"),
     ("dvkh", "Dịch vụ khách hàng", "Customer service", "/corp/conversations"),
     ("finance", "Kế toán – Tài chính", "Finance", "/corp/analytics"),
-    ("hr", "Hành chính – Nhân sự", "Human resources", "/admin/users"),
+    ("hr", "Hành chính – Nhân sự", "Human resources", "/departments/hr"),
     ("mkt", "Truyền thông – Marketing", "Marketing", "/corp/campaigns"),
-    ("tech", "Công nghệ & Ngân hàng số", "Digital banking", "/branch-ai"),
+    ("tech", "Công nghệ & Ngân hàng số", "Digital banking", "/departments/tech"),
 ]
 
 

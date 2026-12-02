@@ -6,7 +6,9 @@ export interface Department {
   english: string;
   path: string;
 }
+export interface CustomerRef {kind:"retail"|"corporate"; id:string; name?:string}
 export interface TaskForm {
+  customer?: CustomerRef | null;
   title: string;
   department: string;
   owner_id: number;

@@ -1,4 +1,5 @@
 """Run with python -m unittest tests.test_branch from backend/."""
+
 import os
 import tempfile
 import unittest
@@ -19,15 +20,41 @@ from src.database import init_db
 class BranchTest(unittest.IsolatedAsyncioTestCase):
     async def test_workflow(self):
         init_db()
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as c:
             self.assertEqual((await c.get("/api/branch")).status_code, 401)
-            admin = (await c.post("/api/auth/setup", json={"username":"manager","full_name":"Manager","password":"sample-12345"})).json()
-            admin_headers = {"Authorization":"Bearer " + admin["token"]}
-            staff = {"username":"staff","full_name":"Staff","password":"sample-12345","role":"staff"}
-            uid = (await c.post("/api/admin/users", headers=admin_headers, json=staff)).json()["id"]
+            admin = (
+                await c.post(
+                    "/api/auth/setup",
+                    json={
+                        "username": "manager",
+                        "full_name": "Manager",
+                        "password": "sample-12345",
+                    },
+                )
+            ).json()
+            admin_headers = {"Authorization": "Bearer " + admin["token"]}
+            staff = {
+                "username": "staff",
+                "full_name": "Staff",
+                "password": "sample-12345",
+                "role": "staff",
+            }
+            uid = (
+                await c.post("/api/admin/users", headers=admin_headers, json=staff)
+            ).json()["id"]
             token = (await c.post("/api/auth/login", json=staff)).json()["token"]
-            staff_headers = {"Authorization":"Bearer " + token}
-            form = {"title":"Họp giao ban","department":"khdn","due":"2026-12-01","owner_id":uid}
+            staff_headers = {"Authorization": "Bearer " + token}
+            await self.check_portfolio(
+                c, admin_headers, staff_headers, admin["user"]["id"], uid
+            )
+            form = {
+                "title": "Họp giao ban",
+                "department": "khdn",
+                "due": "2026-12-01",
+                "owner_id": uid,
+            }
             new = await c.post("/api/branch/tasks", headers=admin_headers, json=form)
             self.assertEqual(new.status_code, 201)
             path = "/api/branch/tasks/" + str(new.json()["id"])
@@ -35,38 +62,311 @@ class BranchTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(desk["departments"]), 8)
             self.assertEqual(len(desk["owners"]), 1)
             self.assertEqual(desk["tasks"][0]["title"], form["title"])
-            change = {"status":"done","version":1}
-            self.assertEqual((await c.patch(path+"/status",headers=staff_headers,json=change)).status_code, 200)
-            self.assertEqual((await c.patch(path+"/status",headers=admin_headers,json=change)).status_code, 409)
-            edit = dict(form, version=2, owner_id=admin["user"]["id"], title="Tổng hợp tháng")
-            self.assertEqual((await c.patch(path,headers=staff_headers,json=edit)).status_code, 403)
-            self.assertEqual((await c.patch(path,headers=admin_headers,json=edit)).status_code, 200)
-            self.assertEqual((await c.patch(path+"/status",headers=staff_headers,json=dict(change,version=3))).status_code, 404)
-            self.assertEqual((await c.get("/api/branch",headers=staff_headers)).json()["tasks"], [])
-            self.assertEqual((await c.post("/api/branch/tasks",headers=admin_headers,json=dict(form,title="  "))).status_code, 422)
+            change = {"status": "done", "version": 1}
+            self.assertEqual(
+                (
+                    await c.patch(path + "/status", headers=staff_headers, json=change)
+                ).status_code,
+                200,
+            )
+            self.assertEqual(
+                (
+                    await c.patch(path + "/status", headers=admin_headers, json=change)
+                ).status_code,
+                409,
+            )
+            edit = dict(
+                form, version=2, owner_id=admin["user"]["id"], title="Tổng hợp tháng"
+            )
+            self.assertEqual(
+                (await c.patch(path, headers=staff_headers, json=edit)).status_code, 403
+            )
+            self.assertEqual(
+                (await c.patch(path, headers=admin_headers, json=edit)).status_code, 200
+            )
+            self.assertEqual(
+                (
+                    await c.patch(
+                        path + "/status",
+                        headers=staff_headers,
+                        json=dict(change, version=3),
+                    )
+                ).status_code,
+                404,
+            )
+            self.assertEqual(
+                (await c.get("/api/branch", headers=staff_headers)).json()["tasks"], []
+            )
+            self.assertEqual(
+                (
+                    await c.post(
+                        "/api/branch/tasks",
+                        headers=admin_headers,
+                        json=dict(form, title="  "),
+                    )
+                ).status_code,
+                422,
+            )
             self.assertEqual((await c.get("/api/branch/ai")).status_code, 401)
             with patch.object(settings, "openai_api_key", ""):
-                self.assertEqual((await c.post("/api/branch/ai/ask",headers=staff_headers,json={"provider":"openai","prompt":"Test"})).status_code, 503)
-            msg = {"jsonrpc":"2.0","id":1,"method":"tools/list"}
-            with patch.object(settings,"branch_public_mcp",False):
-                self.assertEqual((await c.post("/api/mcp",json=msg)).status_code, 404)
-            with patch.object(settings,"branch_public_mcp",True):
-                self.assertEqual((await c.post("/api/mcp",json=msg,headers={"Origin":"https://unrelated.example"})).status_code, 403)
-                names = [tool["name"] for tool in (await c.post("/api/mcp",json=msg)).json()["result"]["tools"]]
-                self.assertEqual(names, ["list_departments","find_workspace"])
-                call = dict(msg,method="tools/call",params={"name":"find_workspace","arguments":{"department":"credit"}})
-                self.assertIn("/corp/pipeline",(await c.post("/api/mcp",json=call)).json()["result"]["content"][0]["text"])
-                self.assertEqual((await c.post("/api/mcp",json=dict(call,params={"name":"customers"}))).json()["error"]["code"],-32602)
+                self.assertEqual(
+                    (
+                        await c.post(
+                            "/api/branch/ai/ask",
+                            headers=staff_headers,
+                            json={"provider": "openai", "prompt": "Test"},
+                        )
+                    ).status_code,
+                    503,
+                )
+            msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+            with patch.object(settings, "branch_public_mcp", False):
+                self.assertEqual((await c.post("/api/mcp", json=msg)).status_code, 404)
+            with patch.object(settings, "branch_public_mcp", True):
+                self.assertEqual(
+                    (
+                        await c.post(
+                            "/api/mcp",
+                            json=msg,
+                            headers={"Origin": "https://unrelated.example"},
+                        )
+                    ).status_code,
+                    403,
+                )
+                names = [
+                    tool["name"]
+                    for tool in (await c.post("/api/mcp", json=msg)).json()["result"][
+                        "tools"
+                    ]
+                ]
+                self.assertEqual(names, ["list_departments", "find_workspace"])
+                call = dict(
+                    msg,
+                    method="tools/call",
+                    params={
+                        "name": "find_workspace",
+                        "arguments": {"department": "credit"},
+                    },
+                )
+                self.assertIn(
+                    "/corp/pipeline",
+                    (await c.post("/api/mcp", json=call)).json()["result"]["content"][
+                        0
+                    ]["text"],
+                )
+                self.assertEqual(
+                    (
+                        await c.post(
+                            "/api/mcp", json=dict(call, params={"name": "customers"})
+                        )
+                    ).json()["error"]["code"],
+                    -32602,
+                )
+
+    async def check_portfolio(self, c, ah, sh, manager, staff):
+        import asyncio
+        from sqlalchemy import text
+        from sqlalchemy.exc import IntegrityError
+        from src.database import SessionLocal
+
+        person = {
+            "name": "Khách kiểm thử",
+            "city": "Hà Nội",
+            "occupation": "Kỹ sư",
+            "segment": "mass",
+        }
+        cid = (
+            await c.post("/api/branch/retail/customers", headers=ah, json=person)
+        ).json()["id"]
+        path = "/api/customers/" + cid
+        self.assertEqual((await c.get(path, headers=sh)).status_code, 404)
+        old = (await c.get(path, headers=ah)).json()
+        self.assertEqual(old["owner_id"], manager)
+        resource = "/api/branch/retail/customers/" + cid
+
+        async def edit(city):
+            return await c.patch(
+                resource,
+                headers=ah,
+                json=dict(person, city=city, revision=old["revision"]),
+            )
+
+        responses = await asyncio.gather(edit("Đà Nẵng"), edit("Hải Phòng"))
+        self.assertEqual(sorted(r.status_code for r in responses), [200, 409])
+        current = (await c.get(path, headers=ah)).json()
+        self.assertIn(current["city"], ["Đà Nẵng", "Hải Phòng"])
+        self.assertEqual(
+            current["clv_score"],
+            (await c.get(path + "/score", headers=ah)).json()["score"],
+        )
+        assignment = {
+            "customer_ids": [cid],
+            "owner_id": staff,
+            "expected_owners": {cid: manager},
+        }
+        self.assertEqual(
+            (
+                await c.post("/api/branch/retail/assign", headers=sh, json=assignment)
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            (
+                await c.post("/api/branch/retail/assign", headers=ah, json=assignment)
+            ).json()["moved"],
+            1,
+        )
+        self.assertEqual(
+            (
+                await c.post("/api/branch/retail/assign", headers=ah, json=assignment)
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            (await c.get("/api/branch/retail/summary", headers=sh)).json(),
+            {"total": 1, "assigned": 1, "unassigned": 0, "pending_kyc": 1},
+        )
+        company = {"name": "Doanh nghiệp kiểm thử", "lifecycle": "existing"}
+        corp_id = (
+            await c.post("/api/corp/customers", headers=ah, json=company)
+        ).json()["customer_id"]
+        corporate = "/api/corp/customers/" + corp_id
+        snapshot = (await c.get(corporate, headers=ah)).json()["customer"]
+        headers = dict(ah, **{"If-Match": snapshot["revision"]})
+        self.assertEqual(
+            (
+                await c.put(
+                    corporate, headers=headers, json=dict(company, name="Tên mới")
+                )
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            (await c.put(corporate, headers=headers, json=company)).status_code, 409
+        )
+        assign_url = "/api/corp/admin/assign"
+        body = {"customer_ids": [corp_id], "to_rm": "Staff"}
+        preview = (
+            await c.post(assign_url, headers=ah, json=dict(body, dry_run=True))
+        ).json()
+        self.assertEqual(
+            (
+                await c.post(
+                    assign_url,
+                    headers=ah,
+                    json=dict(body, preview_revision=preview["revision"]),
+                )
+            ).json()["moved"],
+            1,
+        )
+        self.assertEqual(
+            (
+                await c.post(
+                    assign_url,
+                    headers=ah,
+                    json=dict(body, preview_revision=preview["revision"]),
+                )
+            ).status_code,
+            409,
+        )
+        self.assertEqual(
+            (
+                await c.post(
+                    assign_url, headers=ah, json=dict(body, customer_ids=[cid])
+                )
+            ).status_code,
+            422,
+        )
+        wrong = dict(
+            assignment, customer_ids=[corp_id], expected_owners={corp_id: None}
+        )
+        self.assertEqual(
+            (
+                await c.post("/api/branch/retail/assign", headers=ah, json=wrong)
+            ).status_code,
+            422,
+        )
+        task = {
+            "title": "Đối chiếu",
+            "department": "finance",
+            "owner_id": manager,
+            "due": "2026-12-15",
+        }
+        created = await c.post(
+            "/api/branch/tasks",
+            headers=ah,
+            json=dict(task, customer={"kind": "corporate", "id": corp_id}),
+        )
+        self.assertEqual(created.status_code, 201)
+
+        def linked(desk):
+            return next(w for w in desk["tasks"] if w["id"] == created.json()["id"])[
+                "customer"
+            ]
+
+        self.assertEqual(
+            linked((await c.get("/api/branch", headers=ah)).json())["name"], "Tên mới"
+        )
+        self.assertEqual((await c.delete(corporate, headers=ah)).status_code, 200)
+        self.assertIsNone(linked((await c.get("/api/branch", headers=ah)).json()))
+        journal = "/api/branch/ledger"
+        self.assertEqual((await c.get(journal, headers=sh)).status_code, 403)
+        head = (await c.get(journal, headers=ah)).json()
+        self.assertTrue(head["valid"])
+        receipt = next(r for r in head["recent"] if r["action"] == "retail.edit")
+        self.assertEqual(
+            receipt["changes"]["fields"]["city"],
+            {"before": "Hà Nội", "after": current["city"]},
+        )
+        for checksum, expected in [(head["digest"], True), ("0" * 64, False)]:
+            response = await c.get(
+                journal,
+                headers=ah,
+                params={"height": head["height"], "checkpoint": checksum},
+            )
+            self.assertIs(response.json()["matched"], expected)
+        with SessionLocal() as db:
+            for stmt in [
+                "UPDATE branch_integrity_receipts SET action='changed' WHERE height=1",
+                "DELETE FROM branch_integrity_receipts WHERE height=1",
+                "INSERT OR REPLACE INTO branch_integrity_receipts SELECT * FROM branch_integrity_receipts WHERE height=1",
+            ]:
+                with self.assertRaises(IntegrityError):
+                    db.execute(text(stmt))
+                db.rollback()
+        # An invalid link must roll back the task insert and its audit entry together.
+        bad = await c.post(
+            "/api/branch/tasks",
+            headers=ah,
+            json=dict(task, customer={"kind": "retail", "id": "missing"}),
+        )
+        self.assertEqual(bad.status_code, 404)
+        self.assertEqual(
+            (await c.get(journal, headers=ah)).json()["digest"], head["digest"]
+        )
 
     def test_provider_contracts(self):
-        replies = {"openai":{"output":[{"content":[{"type":"output_text","text":"ok"}]}]},
-                   "anthropic":{"content":[{"type":"text","text":"ok"}]},
-                   "gemini":{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}}
+        replies = {
+            "openai": {
+                "output": [{"content": [{"type": "output_text", "text": "ok"}]}]
+            },
+            "anthropic": {"content": [{"type": "text", "text": "ok"}]},
+            "gemini": {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]},
+        }
         for provider, reply in replies.items():
-            with self.subTest(provider=provider), patch.object(settings, provider+"_api_key","test-key"), patch("src.branch.ai.requests.post") as request:
+            with (
+                self.subTest(provider=provider),
+                patch.object(settings, provider + "_api_key", "test-key"),
+                patch("src.branch.ai.requests.post") as request,
+            ):
                 request.return_value.status_code = 200
                 request.return_value.json.return_value = reply
-                self.assertEqual(complete(provider,"hello"),"ok")
-                self.assertTrue(any("test-key" in v for v in request.call_args.kwargs["headers"].values()))
+                self.assertEqual(complete(provider, "hello"), "ok")
+                self.assertTrue(
+                    any(
+                        "test-key" in v
+                        for v in request.call_args.kwargs["headers"].values()
+                    )
+                )
                 self.assertNotIn("test-key", request.call_args.args[0])
-                self.assertIn("hello",str(request.call_args.kwargs["json"]))
+                self.assertIn("hello", str(request.call_args.kwargs["json"]))

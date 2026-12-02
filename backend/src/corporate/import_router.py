@@ -6,6 +6,8 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Request, Depends, Query
 from fastapi.responses import Response
 from pydantic import BaseModel
+from sqlalchemy import text
+from src.branch.ledger import append_receipt
 
 from src.config import settings as app_settings
 from src.database import SessionLocal
@@ -228,7 +230,8 @@ def preview(bid: int, body: PlanIn, user=Depends(current_user)):
         db.close()
 
 
-def _apply(db, user_name: str, results, b):
+def _apply(db, actor, results, b):
+    changes = []
     created = updated = 0
     ids = {c.customer_id for c in db.query(CorpCustomer.customer_id)}
     if b.target == "monthly":
@@ -237,6 +240,7 @@ def _apply(db, user_name: str, results, b):
                 continue
             d = r["data"]
             ex = db.query(CorpMonthly).filter_by(customer_id=d["customer_id"], month=d["month"]).first()
+            changes.append({"id":d["customer_id"], "month":d["month"], "before":{k:getattr(ex,k) for k in d["values"]} if ex else None, "after":d["values"]})
             if ex:
                 for k, v in d["values"].items():
                     setattr(ex, k, v)
@@ -244,6 +248,8 @@ def _apply(db, user_name: str, results, b):
             else:
                 db.add(CorpMonthly(customer_id=d["customer_id"], month=d["month"], **d["values"]))
                 created += 1
+        if changes:
+            append_receipt(db,actor,"corporate.import.monthly",{"batch":b.id,"rows":changes})
         return created, updated
     for r in results:
         if r["action"] == "create":
@@ -255,15 +261,23 @@ def _apply(db, user_name: str, results, b):
             full["customer_id"] = cid
             full.pop("created_at", None)
             db.add(CorpCustomer(**full)); db.flush()
+            changes.append({"id":cid, "before":None, "after":full})
             created += 1
         elif r["action"] == "update":
             c = db.query(CorpCustomer).filter_by(customer_id=r["data"]["id"]).first()
             full = r["data"]["full"]
+            before = customer_dict(c)
             for k, v in full.items():
                 if k in ("customer_id", "created_at"):
                     continue
                 setattr(c, k, v)
+            after = customer_dict(c)
+            changed = {k:{"before":before[k],"after":v} for k,v in after.items() if before[k]!=v}
+            if changed:
+                changes.append({"id":c.customer_id, "fields":changed})
             updated += 1
+    if changes:
+        append_receipt(db,actor,"corporate.import.customers",{"batch":b.id,"rows":changes})
     return created, updated
 
 
@@ -285,6 +299,7 @@ class CommitIn(PlanIn):
 def commit(bid: int, body: CommitIn, request: Request, user=Depends(current_user)):
     db = SessionLocal()
     try:
+        db.execute(text("BEGIN IMMEDIATE"))
         b = _own(db, user, bid)
         if b.status != "Xem trước":
             raise HTTPException(409, f"Lô này đã ở trạng thái '{b.status}'")
@@ -300,7 +315,7 @@ def commit(bid: int, body: CommitIn, request: Request, user=Depends(current_user
             db.commit()
             audit(user, "import.submit", "import", bid, f"{b.filename}: {stats['create']} mới, {stats['update']} cập nhật", client_ip(request))
             return {"status": "Chờ duyệt", "stats": stats}
-        created, updated, stats = _execute(db, user.username, b, body, user)
+        created, updated, stats = _execute(db, user, b, body, user)
         b.reviewed_by, b.reviewed_at = user.username, datetime.utcnow()
         db.commit()
         audit(user, "import.commit", "import", bid, f"{b.filename}: +{created} / ~{updated}", client_ip(request))
@@ -336,6 +351,7 @@ def batch_detail(bid: int, user=Depends(current_user)):
 def approve(bid: int, request: Request, admin=Depends(require_admin)):
     db = SessionLocal()
     try:
+        db.execute(text("BEGIN IMMEDIATE"))
         b = db.query(CorpImportBatch).filter_by(id=bid).first()
         if not b:
             raise HTTPException(404, "Không tìm thấy lô import")
@@ -345,7 +361,7 @@ def approve(bid: int, request: Request, admin=Depends(require_admin)):
         from src.accounts.service import AuthUser
         owner = AuthUser(0, b.created_by or "", b.created_by or "", "staff", b.created_rm, False)
         body = PlanIn(mapping=b.mapping or {}, update_existing=bool((b.summary or {}).get("update_existing", True)))
-        created, updated, stats = _execute(db, admin.username, b, body, owner)
+        created, updated, stats = _execute(db, admin, b, body, owner)
         b.reviewed_by, b.reviewed_at = admin.username, datetime.utcnow()
         db.commit()
         audit(admin, "import.approve", "import", bid, f"{b.filename}: +{created} / ~{updated} (gửi bởi {b.created_by})", client_ip(request))

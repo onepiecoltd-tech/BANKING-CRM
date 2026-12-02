@@ -1,8 +1,17 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, ClipboardList, Pencil, Plus, Search } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { raw } from "@/lib/corpApiExt";
 import { useAuth } from "@/lib/auth";
-import { send, type Branch, type Task, type TaskForm, type TaskStatus } from "@/lib/branch";
+import {
+  send,
+  type Branch,
+  type Task,
+  type TaskForm,
+  type TaskStatus,
+  type CustomerRef,
+} from "@/lib/branch";
 import { getLang, t } from "@/lib/i18n";
 import { dateKey, daysUntil, withinDeadline, type DeadlineFilter } from "@/lib/deadlines";
 import { deadlineNames } from "./DeadlineOverview";
@@ -17,25 +26,45 @@ function TaskEditor({
   data,
   task,
   department,
+  presetTitle,
   close,
 }: {
   data: Branch;
   task?: Task;
   department: string;
+  presetTitle: string;
   close: () => void;
 }) {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [form, setForm] = useState<TaskForm>(
     task
-      ? { title: task.title, department: task.department, owner_id: task.owner_id, due: task.due }
+      ? {
+          title: task.title,
+          department: task.department,
+          owner_id: task.owner_id,
+          due: task.due,
+          customer: task.customer ?? undefined,
+        }
       : {
-          title: "",
+          title: presetTitle,
           department: department || data.departments[0].code,
           owner_id: user!.id,
           due: dateKey(),
         },
   );
+  const [kind, setKind] = useState<CustomerRef["kind"]>(
+    task?.customer?.kind ?? (department === "khcn" ? "retail" : "corporate"),
+  );
+  const [search, setSearch] = useState("");
+  const hits = useQuery({
+    queryKey: ["customer-link-options", kind, search],
+    queryFn: () =>
+      raw<CustomerRef[]>(
+        "/api/branch/customer-options?" + new URLSearchParams({ kind, q: search.trim() }),
+      ),
+    enabled: search.trim().length >= 2,
+  });
   const save = useMutation({
     mutationFn: () =>
       task
@@ -107,6 +136,55 @@ function TaskEditor({
             onChange={(e) => setForm({ ...form, due: e.target.value })}
           />
         </label>
+        <fieldset className="desk-form">
+          <legend>{t("Hồ sơ liên quan", "Related customer")}</legend>
+          {form.customer ? (
+            <div>
+              {form.customer.name || form.customer.id} · {form.customer.id}{" "}
+              <button type="button" onClick={() => setForm({ ...form, customer: null })}>
+                {t("Bỏ liên kết", "Unlink")}
+              </button>
+            </div>
+          ) : (
+            <>
+              <select
+                aria-label={t("Loại hồ sơ", "Customer type")}
+                value={kind}
+                onChange={(e) => {
+                  setKind(e.target.value as CustomerRef["kind"]);
+                  setSearch("");
+                }}
+              >
+                <option value="retail">{t("Cá nhân", "Retail")}</option>
+                <option value="corporate">{t("Doanh nghiệp", "Corporate")}</option>
+              </select>
+              <input
+                aria-label={t("Tìm hồ sơ", "Find customer")}
+                placeholder={t(
+                  "Tìm theo tên hoặc mã (từ 2 ký tự)",
+                  "Search name or ID (2+ characters)",
+                )}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <ErrBox error={hits.error} />
+              {search.trim().length >= 2 &&
+                hits.data?.map((r) => (
+                  <button
+                    type="button"
+                    key={r.id}
+                    className="text-left"
+                    onClick={() => {
+                      setForm({ ...form, customer: r });
+                      setSearch("");
+                    }}
+                  >
+                    {r.name} · {r.id}
+                  </button>
+                ))}
+            </>
+          )}
+        </fieldset>
         <ErrBox error={save.error} />
         <button className="desk-primary" disabled={save.isPending || form.title.trim().length < 2}>
           {t("Lưu công việc", "Save task")}
@@ -120,6 +198,8 @@ export function Tasks({
   data,
   department,
   setDepartment,
+  lockedDepartment = false,
+  templates = [],
   deadline,
   setDeadline,
   reference,
@@ -127,12 +207,15 @@ export function Tasks({
   data: Branch;
   department: string;
   setDepartment: (d: string) => void;
+  lockedDepartment?: boolean;
+  templates?: readonly string[];
   deadline: DeadlineFilter;
   setDeadline: (f: DeadlineFilter) => void;
   reference: string;
 }) {
   const qc = useQueryClient();
   const [edit, setEdit] = useState<Task | "new" | null>(null);
+  const [preset, setPreset] = useState("");
   const [status, setStatus] = useState("");
   const [query, setQuery] = useState("");
   const update = useMutation({
@@ -151,11 +234,33 @@ export function Tasks({
     <section id="branch-work" className="desk-panel">
       <div className="desk-panel-head">
         <h2>{t("Bảng công việc", "Work board")}</h2>
-        <button className="desk-primary" onClick={() => setEdit("new")}>
+        <button
+          className="desk-primary"
+          onClick={() => {
+            setPreset("");
+            setEdit("new");
+          }}
+        >
           <Plus size={16} />
           {t("Tạo công việc", "New task")}
         </button>
       </div>
+      {!!templates.length && (
+        <div className="desk-filters">
+          {templates.map((name) => (
+            <button
+              key={name}
+              className="rounded-lg border border-border px-3 py-2 text-sm"
+              onClick={() => {
+                setPreset(name);
+                setEdit("new");
+              }}
+            >
+              <Plus size={14} className="inline" /> {name}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="desk-filters">
         <label className="desk-search">
           <Search size={16} />
@@ -166,18 +271,20 @@ export function Tasks({
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
-        <select
-          aria-label={t("Lọc phòng", "Filter department")}
-          value={department}
-          onChange={(e) => setDepartment(e.target.value)}
-        >
-          <option value="">{t("Tất cả phòng", "All departments")}</option>
-          {data.departments.map((d) => (
-            <option key={d.code} value={d.code}>
-              {t(d.name, d.english)}
-            </option>
-          ))}
-        </select>
+        {!lockedDepartment && (
+          <select
+            aria-label={t("Lọc phòng", "Filter department")}
+            value={department}
+            onChange={(e) => setDepartment(e.target.value)}
+          >
+            <option value="">{t("Tất cả phòng", "All departments")}</option>
+            {data.departments.map((d) => (
+              <option key={d.code} value={d.code}>
+                {t(d.name, d.english)}
+              </option>
+            ))}
+          </select>
+        )}
         <select
           aria-label={t("Lọc tiến độ", "Filter status")}
           value={status}
@@ -217,6 +324,15 @@ export function Tasks({
                 <span className={"task-marker " + w.status} />
                 <div className="task-detail">
                   <strong>{w.title}</strong>
+                  {w.customer && (
+                    <Link
+                      to={w.customer.kind === "retail" ? "/customers" : "/corp/customers"}
+                      search={{ open: w.customer.id }}
+                      className="dept-link"
+                    >
+                      {w.customer.name} · {w.customer.id}
+                    </Link>
+                  )}
                   <small>
                     {t(d.name, d.english)} · {data.owners.find((o) => o.id === w.owner_id)?.name}
                   </small>
@@ -271,6 +387,7 @@ export function Tasks({
       {edit && (
         <TaskEditor
           data={data}
+          presetTitle={preset}
           task={edit === "new" ? undefined : edit}
           department={department}
           close={() => setEdit(null)}

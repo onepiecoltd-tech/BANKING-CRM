@@ -15,6 +15,7 @@ from .access import rm_filter, visible_ids, get_customer_or_403, get_settings, i
 from src.accounts.deps import current_user, require_admin, client_ip
 from src.accounts.service import audit
 from src.branch.ai import Provider
+from src.branch.ledger import digest
 
 router = APIRouter(prefix="/api/corp", tags=["corporate"])
 
@@ -275,7 +276,7 @@ def customer_detail(cid: str, user=Depends(current_user)):
         inter = [{"date": r.date.isoformat(), "channel": r.channel, "summary": r.summary, "outcome": r.outcome}
                  for r in db.query(CorpInteraction).filter_by(customer_id=cid).order_by(CorpInteraction.date.desc())]
         opps = [_opp(o) for o in db.query(CorpOpportunity).filter_by(customer_id=cid)]
-        return {"customer": c, "monthly": ms, "analysis": a,
+        return {"customer": {**c,"revision":digest(c)}, "monthly": ms, "analysis": a,
                 "products": {k: v for k, v in PRODUCTS.items()}, "interactions": inter, "opportunities": opps}
     finally:
         db.close()

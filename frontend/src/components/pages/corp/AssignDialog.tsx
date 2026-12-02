@@ -21,8 +21,9 @@ export function AssignDialog({ selection, defaultTo, excludeRm, onClose, onDone 
     queryFn: () => corpX.assign({ ...body, to_rm: to, dry_run: true }),
   });
   const run = useMutation({
-    mutationFn: () => corpX.assign({ ...body, to_rm: to }),
-    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["corp"] }); qc.invalidateQueries({ queryKey: ["admin"] }); onDone?.(r, to); onClose(); },
+    mutationFn: () => corpX.assign({ ...body, to_rm: to, preview_revision: preview.data?.revision }),
+    onError: () => { void preview.refetch(); },
+    onSuccess: (r) => { qc.invalidateQueries({queryKey:["branch"]}); qc.invalidateQueries({ queryKey: ["corp"] }); qc.invalidateQueries({ queryKey: ["admin"] }); onDone?.(r, to); onClose(); },
   });
   const p = preview.data;
   return (
