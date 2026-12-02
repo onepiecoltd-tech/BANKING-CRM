@@ -123,16 +123,17 @@ export type CleanupPlan = { retail: CleanupGroup; corp_demo: CleanupGroup; junk:
 export type CleanupResult = { backup: string; deleted_total: number; plan: CleanupPlan; vacuumed?: boolean };
 
 export interface LookupResult {
-  status: "matched" | "not_found" | "blocked" | "error" | "bad_mst" | "none"; message?: string; representative?: string; address?: string;
+  status: "matched" | "not_found" | "blocked" | "error" | "bad_mst" | "none" | "skipped"; message?: string; representative?: string; address?: string;
   operating_status?: string; phone?: string; source_url?: string; checked_at?: string; filled?: string[];
 }
 export interface LookupPending { customer_id: string; tax_code: string; name: string }
 
 export const corpX = {
   lookupLast: (id: string) => j<LookupResult>(`/lookup/${id}`),
-  lookupSave: (id: string, r: ExtResult) => post<LookupResult>(`/lookup/${id}/result`, r),
-  lookupQueue: (b: { only_missing: boolean; limit: number }) =>
-    j<LookupPending[]>(`/lookup/pending${qs(b)}`).then((items) => ({ items })),
+  lookupSave: (id: string, r: ExtResult, onlyMissing = false) =>
+    post<LookupResult>(`/lookup/${encodeURIComponent(id)}/result`, { ...r, only_missing: onlyMissing }),
+  lookupQueue: (selection: { filters: Record<string, string>; sort: string; customer_ids?: string[] }) =>
+    post<{ items: LookupPending[]; skipped: number }>("/customers/lookup-queue", selection),
   // phân công
   assignment: () => j<AssignmentSummary>("/admin/assignment"),
   assign: (b: { to_rm: string; customer_ids?: string[]; filters?: Record<string, string>; dry_run?: boolean; preview_revision?: string }) => post<AssignResult>("/admin/assign", b),

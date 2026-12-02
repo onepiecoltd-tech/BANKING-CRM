@@ -39,7 +39,7 @@ class CorpCustomer(Base):
     contact_phone = Column(String, nullable=True)
     contact_email = Column(String, nullable=True)
     preferred_language = Column(String, default="vi")       # vi | zh | en
-    lifecycle = Column(String, default="prospect")          # prospect = KH mới/tiềm năng | existing = KH hiện hữu TPBank
+    lifecycle = Column(String, default="prospect")          # prospect = KH mới/tiềm năng | existing = KH hiện hữu
     last_contact_date = Column(Date, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 

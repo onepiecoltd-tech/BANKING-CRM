@@ -1,4 +1,6 @@
 """Phạm vi dữ liệu theo vai trò: Admin thấy tất cả; Nhân viên chỉ thấy khách hàng do mình phụ trách (rm_name)."""
+import re
+
 from fastapi import HTTPException
 from src.accounts.models import AppUser
 from .models import CorpCustomer, CorpSetting
@@ -6,7 +8,7 @@ from .models import CorpCustomer, CorpSetting
 NO_RM = "__none__"      # giá trị lọc: khách hàng chưa phân công cho ai
 
 DEFAULTS = {
-    "bank_name": "TPBank",
+    "bank_name": "Craftbyte",
     "freq_cap_days": 14,
     "max_debt_group_outreach": 2,
     "quiet_start": "20:00",
@@ -15,6 +17,11 @@ DEFAULTS = {
     "allow_cloud_ocr": False,
     "llm_enabled": True,
 }
+
+
+def display_bank_name(value: str | None) -> str:
+    name = re.sub(r"(?i)\b(?:tp\s*bank|mb(?:\s*bank)?)\b", "", value or "")
+    return " ".join(name.split()).strip(" -–—·") or DEFAULTS["bank_name"]
 
 
 def get_settings(db) -> dict:
@@ -26,6 +33,7 @@ def get_settings(db) -> dict:
     for r in db.query(CorpSetting).all():
         if r.key in DEFAULTS and r.value is not None:
             out[r.key] = r.value
+    out["bank_name"] = display_bank_name(out["bank_name"])
     return out
 
 

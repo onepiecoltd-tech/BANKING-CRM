@@ -4,13 +4,14 @@ from datetime import date, datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, Depends, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.database import SessionLocal
 from .models import CorpCustomer, CorpMonthly, CorpInteraction, CorpOpportunity, CorpAgentRun, customer_dict
 from .catalog import PRODUCTS, STAGES, STAGE_PROB, INDUSTRIES, TITLES, LANG_NAMES, LIFECYCLES
 from . import scoring, messages, agent
 from .seed import ensure_seed
+from .lookup import MST_RE
 from .access import rm_filter, visible_ids, get_customer_or_403, get_settings, is_admin, rm_accounts, NO_RM
 from src.accounts.deps import current_user, require_admin, client_ip
 from src.accounts.service import audit
@@ -165,13 +166,15 @@ def apply_filters(items, f: dict):
     res = []
     for it in items:
         c, a = it["c"], it["a"]
-        if ql and ql not in c["name"].lower() and ql not in (c["name_zh"] or "") and ql not in c["tax_code"] and ql not in c["customer_id"].lower():
+        if ql and not any(ql in (c[field] or "").lower() for field in ("name", "name_zh", "tax_code", "customer_id")):
             continue
         if rm == NO_RM:
             if (c["rm_name"] or "").strip(): continue
         elif rm and c["rm_name"] != rm: continue
         if lifecycle and (c.get("lifecycle") or "prospect") != lifecycle: continue
-        if contact == "none" and (c.get("contact_name") or "").strip(): continue
+        has_contact = bool((c.get("contact_name") or "").strip())
+        if (contact == "none" and has_contact) or (contact == "has" and not has_contact):
+            continue
         if segment and c["segment"] != segment: continue
         if ownership and c["ownership"] != ownership: continue
         if country and c["investor_country"] != country: continue
@@ -199,13 +202,7 @@ def list_customers(
         res = apply_filters(items, dict(q=q, segment=segment, ownership=ownership, country=country, industry=industry,
                                         province=province, tier=tier, product=product, risk=risk, rm=rm, lifecycle=lifecycle,
                                         contact=contact))
-        keyf = {
-            "priority": lambda it: -it["a"]["priority_score"],
-            "revenue": lambda it: -it["c"]["annual_revenue_bn"],
-            "loan": lambda it: -it["c"]["loan_outstanding_bn"],
-            "name": lambda it: it["c"]["name"],
-        }.get(sort, lambda it: -it["a"]["priority_score"])
-        res.sort(key=keyf)
+        sort_customers(res, sort)
         return {"total": len(res), "limit": limit, "offset": offset,
                 "items": [_summary(it["c"], it["a"]) for it in res[offset:offset + limit]]}
     finally:
@@ -218,6 +215,41 @@ _SORTS = {
     "loan": lambda it: -it["c"]["loan_outstanding_bn"],
     "name": lambda it: it["c"]["name"],
 }
+
+
+def sort_customers(items, sort):
+    key = _SORTS.get(sort, _SORTS["priority"])
+    items.sort(key=lambda it: (key(it), it["c"]["customer_id"]))
+
+
+class LookupSelection(BaseModel):
+    filters: dict[str, str] = Field(default_factory=dict)
+    sort: str = "priority"
+    customer_ids: list[str] | None = Field(default=None, max_length=500)
+
+
+@router.post("/customers/lookup-queue")
+def customer_lookup_queue(body: LookupSelection, user=Depends(current_user)):
+    db = SessionLocal()
+    try:
+        rows = apply_filters(_items(db, user), body.filters)
+        sort_customers(rows, body.sort)
+        selected = set(body.customer_ids) if body.customer_ids is not None else None
+        items = []
+        skipped = 0
+        for row in rows:
+            c = row["c"]
+            cid = c["customer_id"]
+            if selected is not None and cid not in selected:
+                continue
+            tax_code = (c["tax_code"] or "").strip()
+            if (c["contact_name"] or "").strip() or not MST_RE.fullmatch(tax_code):
+                skipped += 1
+                continue
+            items.append({"customer_id": cid, "tax_code": tax_code, "name": c["name"]})
+        return {"items": items, "skipped": skipped}
+    finally:
+        db.close()
 
 
 @router.get("/customers/export")
@@ -242,7 +274,7 @@ def export_customers(
         res = apply_filters(_items(db, user), dict(q=q, segment=segment, ownership=ownership, country=country, industry=industry,
                                                    province=province, tier=tier, product=product, risk=risk, rm=rm,
                                                    lifecycle=lifecycle, contact=contact))
-        res.sort(key=_SORTS.get(sort, _SORTS["priority"]))
+        sort_customers(res, sort)
         cols = [("Mã KH", "customer_id"), ("Tên doanh nghiệp", "name"), ("Tên tiếng Trung", "name_zh"), ("Mã số thuế", "tax_code"),
                 ("Loại hình", "ownership"), ("Quốc gia đầu tư", "investor_country"), ("Ngành", "industry"), ("Tỉnh/TP", "province"),
                 ("Khu công nghiệp", "industrial_zone"), ("Số lao động", "employees"), ("Doanh thu (tỷ)", "annual_revenue_bn"),

@@ -74,7 +74,7 @@ def validate_customer(d: dict) -> list[str]:
     if d["preferred_language"] not in LANGS:
         errs.append("Ngôn ngữ ưu tiên phải là vi / zh / en")
     if d.get("lifecycle", "prospect") not in LIFECYCLES:
-        errs.append("Loại khách phải là 'prospect' (KH mới) hoặc 'existing' (hiện hữu TPBank)")
+        errs.append("Loại khách phải là 'prospect' (KH mới) hoặc 'existing' (hiện hữu)")
     if d.get("contact_title") and d["contact_title"] not in TITLES:
         errs.append("Chức danh liên hệ phải là GD / PGD / KTT / CFO")
     bad = [p for p in d.get("products_held", []) if p not in PRODUCTS]

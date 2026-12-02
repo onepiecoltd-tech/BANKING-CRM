@@ -759,7 +759,7 @@ def normalize_customer_row(raw: dict, mapping: dict) -> tuple[dict, list[str], l
         else:
             f[field] = v
     if "lifecycle" not in f and any(f.get(k) for k in ("loan_outstanding_bn", "casa_balance_bn", "deposit_bn", "credit_limit_bn")):
-        f["lifecycle"] = "existing"      # có số dư/dư nợ tại TPBank nhưng file không ghi loại khách
+        f["lifecycle"] = "existing"      # có số dư/dư nợ tại ngân hàng nhưng file không ghi loại khách
     if "ownership" in f or country_val:
         f["ownership"] = norm_ownership(f.get("ownership", ""), country_val)
     if f.get("ownership") == "FDI" and not f.get("investor_country"):
@@ -824,7 +824,7 @@ def build_template(target: str) -> bytes:
                  "Đơn vị ghi ngay trong tiêu đề cột (tỷ đồng / triệu USD). Có thể đổi thành 'triệu đồng' hoặc 'đồng' — hệ thống tự quy đổi.",
                  "Sản phẩm đang dùng: ngăn cách bằng dấu phẩy (VD: Vay vốn lưu động, L/C, TTQT, Bảo lãnh, Ngoại tệ, Lương, Dòng tiền, Tiền gửi, UPAS, Vay đầu tư).",
                  "Cột 'Cán bộ phụ trách': nhân viên không cần điền (hệ thống tự gán cho chính bạn).",
-                 "Cột 'Loại khách': ghi Mới (khách hàng tiềm năng đang theo dõi bán hàng) hoặc Hiện hữu (đã có quan hệ tại TPBank). Để trống = Mới; riêng dòng có số dư/dư nợ/hạn mức tại TPBank thì tự hiểu là Hiện hữu."]
+                 "Cột 'Loại khách': ghi Mới (khách hàng tiềm năng đang theo dõi bán hàng) hoặc Hiện hữu (đã có quan hệ tại ngân hàng). Để trống = Mới; riêng dòng có số dư/dư nợ/hạn mức tại ngân hàng thì tự hiểu là Hiện hữu."]
     ws.append(heads)   # sheet dữ liệu chỉ có dòng tiêu đề — ví dụ nằm ở sheet "Hướng dẫn" để không bị nhập nhầm
     fill = PatternFill("solid", fgColor="1F4E79")
     for c in ws[1]:
