@@ -7,7 +7,7 @@ import { t, fmtBn, fmtNum } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { corpX } from "@/lib/corpApiExt";
 import { CustomerFormDialog } from "./CustomerForm";
-import { extensionAvailable, extLookup, coccocSearchUrl, NO_EXTENSION_MSG } from "@/lib/mstExtension";
+import { extensionAvailable, extLookup, NO_EXTENSION_MSG } from "@/lib/mstExtension";
 import { Modal, Btn, inputCls, ErrBox } from "./shared";
 import { TierBadge, FlagBadge, useMeta, useRmOptions, productName, fmtDate, LANG_LABEL, CHANNEL_LABEL, copyText } from "./shared";
 
@@ -133,9 +133,9 @@ function MstLookup({ id, taxCode, name }: { id: string; taxCode: string; name: s
   const r = run.data ?? last;
   return (
     <div className="text-right">
-      <Btn onClick={() => run.mutate()} disabled={run.isPending}>{run.isPending ? t("Đang tra (tab Cốc Cốc nền)…", "Looking up…") : t("Tra cứu theo MST", "Look up by tax code")}</Btn>
+      <Btn onClick={() => run.mutate()} disabled={run.isPending}>{run.isPending ? t("Đang tra trên Mã Số Thuế…", "Looking up…") : t("Tra cứu theo MST", "Look up by tax code")}</Btn>
       {run.error && <div className="text-[11px] text-destructive mt-1 max-w-[340px] ml-auto">{(run.error as Error).message}</div>}
-      {noExt && <a href={coccocSearchUrl(taxCode)} target="_blank" rel="noreferrer" className="text-[11px] underline">{t("Mở tra cứu thủ công trên Cốc Cốc", "Search manually")}</a>}
+      {noExt && <a href="https://masothue.com/" target="_blank" rel="noreferrer" className="text-[11px] underline">{t("Mở masothue.com để tra thủ công", "Look up manually on masothue.com")}</a>}
       {!run.error && r && r.status !== "none" && (
         <div className="text-[11px] text-muted-foreground mt-1 max-w-[340px] ml-auto">
           {r.status === "matched" ? (

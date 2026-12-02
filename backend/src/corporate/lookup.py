@@ -1,6 +1,6 @@
 """Tra cứu người đại diện / địa chỉ / tình trạng / SĐT theo MST.
 
-Việc đọc trang do tiện ích "BankRM · Tra cứu MST" chạy trong Cốc Cốc của người dùng (thư mục extension/coccoc-lookup,
+Việc đọc trang do tiện ích "BankRM · Tra cứu MST" chạy trong Cốc Cốc của người dùng (thư mục extension/coccoc-mst,
 theo luồng Craftbyte Lead Hunter). Máy chủ không tự truy cập trang nguồn; nó chỉ:
   - cấp danh sách khách cần tra (GET /pending),
   - nhận kết quả từ trình duyệt, KIỂM TRA LẠI (đúng MST của khách, tên tương đồng, URL nguồn thuộc trang hồ sơ công khai,
@@ -62,16 +62,16 @@ def same_name(a, b) -> bool:
 
 
 def allowed_source(raw: str, mst: str) -> bool:
-    """URL hồ sơ công khai được chấp nhận (giống Lead Hunter): hồ sơ có tiền tố đúng MST, hoặc trang Trang Vàng."""
+    """Chỉ chấp nhận hồ sơ HTTPS trên masothue.com có tiền tố đúng MST."""
     try:
         u = urlparse(raw)
-    except Exception:  # noqa: BLE001
+        if u.scheme != "https" or u.username or u.password or u.port:
+            return False
+        return u.hostname in ("masothue.com", "www.masothue.com") and bool(
+            re.fullmatch(rf"/{re.escape(mst)}-[a-z0-9-]+/?", u.path, re.I)
+        )
+    except ValueError:
         return False
-    if u.scheme != "https" or u.username or u.password or u.port:
-        return False
-    if u.hostname in ("masothue.com", "www.masothue.com", "tracuumasothue.com", "www.tracuumasothue.com"):
-        return re.match(rf"^/{re.escape(mst)}-[a-z0-9-]+/?$", u.path or "", re.I) is not None
-    return u.hostname in ("yellowpages.vn", "www.yellowpages.vn") and re.match(r"^/lgs/\d+/[^/]+\.html$", u.path or "", re.I) is not None
 
 
 def first_phone(raw: str) -> str:

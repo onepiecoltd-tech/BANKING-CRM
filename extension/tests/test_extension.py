@@ -1,6 +1,6 @@
-"""Chạy tiện ích thật trong Chrome for Testing; Cốc Cốc / masothue / trang CRM được thay bằng trang mẫu (không cần mạng).
+"""Chạy tiện ích thật trong Chrome for Testing; masothue.com và trang CRM được thay bằng trang mẫu (không cần mạng).
 Chạy: xvfb-run -a python3 -m pytest extension/tests -q"""
-import os, tempfile, pytest
+import os, tempfile
 from playwright.sync_api import sync_playwright
 
 EXT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "coccoc-mst"))
@@ -21,14 +21,9 @@ LOOKUP_JS = """([mst,name]) => new Promise(res => {
 })"""
 
 
-def coccoc(links=True):
-    a = f'<a href="https://masothue.com/{MST}-cong-ty-tnhh-mtv-daeyoung-electronics-vina">x</a>' if links else ""
-    return f"<html><body><p>Có {1 if links else 0} kết quả</p>{a}</body></html>"
-
-
 def session(handler):
     pw = sync_playwright().start()
-    ctx = pw.chromium.launch_persistent_context(tempfile.mkdtemp(), executable_path=CHROME, headless=False,
+    ctx = pw.chromium.launch_persistent_context(tempfile.mkdtemp(), executable_path=CHROME, headless=os.getenv("HEADLESS") == "1",
                                                 args=[f"--disable-extensions-except={EXT}", f"--load-extension={EXT}", "--no-sandbox"])
     def route(r):
         st, body = handler(r.request.url)
@@ -48,9 +43,13 @@ def lookup(handler):
         ctx.close(); pw.stop()
 
 
-def base(u, profile_mst=MST, links=True):
+def base(u, profile_mst=MST):
     if u.startswith("http://127.0.0.1"): return 200, CRM
-    if "coccoc.com" in u: return 200, coccoc(links)
+    if u.rstrip("/") == "https://masothue.com": return 200, HOME
+    if "/Search/" in u:
+        to = f"https://masothue.com/{profile_mst}-abc" if "token=TKN9" in u else "https://masothue.com/0999999999-khac"
+        return 200, f'<script>location.replace("{to}")</script>'
+    assert u.startswith("https://masothue.com/"), u
     return 200, PROFILE.format(mst=profile_mst)
 
 
@@ -64,21 +63,35 @@ def test_ping_bridge():
         ctx.close(); pw.stop()
 
 
-def test_coccoc_then_profile():
+def test_search_form_then_profile():
     r = lookup(base)
     assert r["status"] == "matched" and r["representative"] == "SONG JUNHO" and r["phone"] == "0862859450", r
     assert r["sourceURL"].startswith(f"https://masothue.com/{MST}-")
 
 
-def test_fallback_form_with_js_token():
-    def h(u):
-        if "coccoc.com" in u: return 200, coccoc(False)
-        if u.rstrip("/") == "https://masothue.com": return 200, HOME
-        if "/Search/" in u:
-            to = f"https://masothue.com/{MST}-abc" if "token=TKN9" in u else "https://masothue.com/0999999999-khac"
-            return 200, f'<script>location.replace("{to}")</script>'
-        return base(u, "0999999999" if "0999999999" in u else MST)
-    assert lookup(h)["status"] == "matched"
+def test_waits_for_manual_verification():
+    def handler(url):
+        if url.rstrip("/") == "https://masothue.com":
+            page = HOME.replace("<body>", '<title>Just a moment</title><body><p id="challenge-form">Verify you are human</p>')
+            return 200, page.replace("</body>", """<script>
+                setTimeout(() => {
+                  document.querySelector('#challenge-form').remove();
+                  document.title = 'Mã Số Thuế';
+                }, 2500);
+                </script></body>""")
+        return base(url)
+    assert lookup(handler)["status"] == "matched"
+
+
+def test_search_results_only_follow_masothue():
+    def handler(url):
+        if "/Search/" in url:
+            return 200, f"""
+                <div data-prefetch><h3><a href="https://example.org/{MST}-abc">Other site</a></h3></div>
+                <div data-prefetch><h3><a href="/{MST}-abc">{NAME}</a></h3></div>
+            """
+        return base(url)
+    assert lookup(handler)["status"] == "matched"
 
 
 def test_wrong_company_not_matched():

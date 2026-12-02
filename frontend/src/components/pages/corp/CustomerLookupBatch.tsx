@@ -80,6 +80,10 @@ export function CustomerLookupBatch({ selection }: { selection?: Selection }) {
           )}
           {progress.skipped > 0 && <>{t("Bỏ qua", "Skipped")} {progress.skipped} · </>}
           {progress.current || message}
+          {running && progress.current && (
+            <p>{t("Nếu masothue.com yêu cầu xác minh, hãy hoàn tất trên tab tra cứu. Mỗi lượt chờ tối đa 3 phút.",
+              "If masothue.com asks for verification, complete it in the lookup tab. Each lookup waits up to 3 minutes.")}</p>
+          )}
         </div>
       )}
     </>
