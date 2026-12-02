@@ -1,3 +1,4 @@
+import { Brand } from "@/components/Brand";
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Lock, User as UserIcon, KeyRound, ShieldCheck, Loader2, LogOut } from "lucide-react";
@@ -122,20 +123,6 @@ function Field({ icon: Icon, ...p }: { icon: React.ElementType } & React.InputHT
   );
 }
 
-function Brand() {
-  return (
-    <div className="flex items-center justify-center gap-2.5 mb-5">
-      <div className="w-10 h-10 rounded-xl gradient-primary grid place-items-center shadow-glow">
-        <span className="font-display font-bold text-primary-foreground">cb</span>
-      </div>
-      <div className="leading-tight text-left">
-        <div className="font-display font-semibold">craft<span className="text-primary">byte</span></div>
-        <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{t("Văn phòng chi nhánh","Branch office")}</div>
-      </div>
-    </div>
-  );
-}
-
 function AuthCard({ mode, needCode, onAuthed }: { mode: "login" | "setup"; needCode?: boolean; onAuthed: (token: string, u: AuthUser) => void }) {
   const [username, setUsername] = useState("");
   const [fullName, setFullName] = useState("");
@@ -163,7 +150,7 @@ function AuthCard({ mode, needCode, onAuthed }: { mode: "login" | "setup"; needC
   return (
     <Centered>
       <form onSubmit={submit} className="glass rounded-2xl p-7 w-full max-w-sm shadow-card space-y-3">
-        <Brand />
+        <Brand centered />
         <div className="text-center mb-2">
           <div className="text-base font-semibold">{setup ? t("Thiết lập lần đầu", "First-time setup") : t("Đăng nhập", "Sign in")}</div>
           <p className="text-xs text-muted-foreground mt-1">
