@@ -216,6 +216,8 @@ export function Tasks({
   const qc = useQueryClient();
   const [edit, setEdit] = useState<Task | "new" | null>(null);
   const [preset, setPreset] = useState("");
+  const [ownerId, setOwnerId] = useState("");
+  const owners = new Map(data.owners.map((owner) => [owner.id, owner]));
   const [status, setStatus] = useState("");
   const [query, setQuery] = useState("");
   const update = useMutation({
@@ -223,13 +225,16 @@ export function Tasks({
       send("/tasks/" + task.id + "/status", "PATCH", { status, version: task.version }),
     onSettled: () => qc.invalidateQueries({ queryKey: ["branch"] }),
   });
+  const term = query.trim().toLocaleLowerCase();
   const rows = data.tasks.filter(
     (w) =>
-      withinDeadline(w, deadline, reference) &&
+      withinDeadline(w, deadline, reference, !owners.get(w.owner_id)?.active) &&
       (!department || w.department === department) &&
+      (!ownerId || String(w.owner_id) === ownerId) &&
       (!status || w.status === status) &&
-      w.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+      [w.title, w.customer?.name, w.customer?.id].some((value) => value?.toLocaleLowerCase().includes(term)),
   );
+  const reviewClear = deadline === "attention" && !term && !ownerId && !status;
   return (
     <section id="branch-work" className="desk-panel">
       <div className="desk-panel-head">
@@ -245,6 +250,12 @@ export function Tasks({
           {t("Tạo công việc", "New task")}
         </button>
       </div>
+      {deadline === "attention" && (
+        <p className="mt-2 text-sm text-muted-foreground">
+          {t("Giao ban hôm nay gồm việc quá hạn, đến hạn hôm nay và việc cần giao lại. Hạn cũ nhất hiển thị trước.",
+            "Daily review includes overdue tasks, tasks due today and tasks needing reassignment. Earliest deadlines appear first.")}
+        </p>
+      )}
       {!!templates.length && (
         <div className="desk-filters">
           {templates.map((name) => (
@@ -266,11 +277,18 @@ export function Tasks({
           <Search size={16} />
           <input
             aria-label={t("Tìm công việc", "Find task")}
-            placeholder={t("Tìm công việc…", "Find a task…")}
+            placeholder={t("Tên việc, tên hoặc mã khách hàng…", "Task, customer name or ID…")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </label>
+        {data.owners.length > 1 && (
+          <select aria-label={t("Lọc người phụ trách", "Filter assignee")} value={ownerId}
+            onChange={(e) => setOwnerId(e.target.value)}>
+            <option value="">{t("Tất cả người phụ trách", "All assignees")}</option>
+            {data.owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}
+          </select>
+        )}
         {!lockedDepartment && (
           <select
             aria-label={t("Lọc phòng", "Filter department")}
@@ -334,8 +352,11 @@ export function Tasks({
                     </Link>
                   )}
                   <small>
-                    {t(d.name, d.english)} · {data.owners.find((o) => o.id === w.owner_id)?.name}
+                    {t(d.name, d.english)} · {owners.get(w.owner_id)?.name ?? "#" + w.owner_id}
                   </small>
+                  {w.status !== "done" && !owners.get(w.owner_id)?.active && (
+                    <strong className="text-sm text-destructive">{t("Cần giao lại người phụ trách", "Reassignment needed")}</strong>
+                  )}
                 </div>
                 <span className={days < 0 && w.status !== "done" ? "due late" : "due"}>
                   {w.status !== "done" && (
@@ -376,12 +397,19 @@ export function Tasks({
           <ClipboardList size={24} />
           <p>
             {data.tasks.length
-              ? t("Không có công việc khớp bộ lọc.", "No matching tasks.")
+              ? reviewClear
+                ? t("Hiện không có việc cần xử lý trong giao ban.", "No tasks currently need daily review.")
+                : t("Không có công việc khớp bộ lọc.", "No matching tasks.")
               : t(
                   "Chưa có công việc. Tạo việc đầu tiên để bắt đầu theo dõi.",
                   "Create the first task to start tracking work.",
                 )}
           </p>
+          {data.tasks.length > 0 && reviewClear && (
+            <button className="dept-link" onClick={() => setDeadline("all")}>
+              {t("Xem tất cả công việc", "View all tasks")}
+            </button>
+          )}
         </div>
       )}
       {edit && (

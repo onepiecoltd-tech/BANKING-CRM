@@ -5,6 +5,7 @@ import { withinDeadline, type DeadlineFilter } from "@/lib/deadlines";
 
 export const deadlineNames = {
   all: ["Tất cả hạn xử lý", "All deadlines"],
+  attention: ["Cần xử lý trong giao ban", "For daily review"],
   open: ["Việc đang mở", "Open tasks"],
   late: ["Quá hạn", "Overdue"],
   today: ["Đến hạn hôm nay", "Due today"],

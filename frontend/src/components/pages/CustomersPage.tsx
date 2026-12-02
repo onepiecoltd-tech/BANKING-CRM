@@ -35,11 +35,11 @@ import { t } from "@/lib/i18n";
 
 const SEGMENT_FILTERS = ["All", "premium", "affluent", "mass"];
 
-export function CustomersPage({ assign = false, open }: { assign?: boolean; open?: string } = {}) {
+export function CustomersPage({ assign = false, open, initialOwner = "" }: { assign?: boolean; open?: string; initialOwner?: string } = {}) {
   const qc = useQueryClient(),
     { user, isAdmin } = useAuth();
   const [page, setPage] = useState(0),
-    [owner, setOwner] = useState("");
+    [owner, setOwner] = useState(initialOwner);
   const [editing, setEditing] = useState<ApiCustomer | "new" | null>(null);
   const [selected, setSelected] = useState<Record<string, number | null>>({}),
     [target, setTarget] = useState(""),

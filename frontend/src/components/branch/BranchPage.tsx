@@ -22,9 +22,9 @@ import { corp } from "@/lib/corpApi";
 import { readBranch } from "@/lib/branch";
 import { t, fmtNum, getLang } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
-import { ErrBox } from "../pages/corp/shared";
+import { ErrBox, FLAG_LABEL } from "../pages/corp/shared";
 import { Tasks } from "./Tasks";
-import { dateKey, type DeadlineFilter } from "@/lib/deadlines";
+import { branchTimeZone, dateKey, type DeadlineFilter } from "@/lib/deadlines";
 import { DeadlineOverview } from "./DeadlineOverview";
 
 const icons = {
@@ -40,7 +40,7 @@ const icons = {
 export function BranchPage() {
   const { isAdmin, user } = useAuth();
   const [department, setDepartment] = useState("");
-  const [deadline, setDeadline] = useState<DeadlineFilter>("all");
+  const [deadline, setDeadline] = useState<DeadlineFilter>("attention");
   const [boardKey, setBoardKey] = useState(0);
   const reference = dateKey();
   function showTasks(filter: DeadlineFilter, dept = "") {
@@ -78,14 +78,14 @@ export function BranchPage() {
       link: "/corp/customers",
     },
     {
-      label: t("Dư nợ tín dụng", "Outstanding loans"),
+      label: t("Dư nợ khách doanh nghiệp", "Corporate loans outstanding"),
       value: k ? fmtNum(k.loans_bn, 1) : "—",
       unit: t("tỷ ₫", "bn VND"),
       icon: Wallet,
       link: "/corp/analytics",
     },
     {
-      label: t("Cơ hội kinh doanh", "Sales opportunities"),
+      label: t("Cơ hội doanh nghiệp đang mở", "Open corporate opportunities"),
       value: k ? fmtNum(k.pipeline_count) : "—",
       detail: k ? fmtNum(k.pipeline_value_bn, 1) + " " + t("tỷ ₫ dự kiến", "bn VND potential") : "",
       icon: Layers3,
@@ -102,6 +102,7 @@ export function BranchPage() {
         <span>
           <CalendarDays size={15} />
           {new Date().toLocaleDateString(locale, {
+            timeZone: branchTimeZone,
             weekday: "short",
             day: "numeric",
             month: "long",
@@ -160,6 +161,20 @@ export function BranchPage() {
         ))}
       </div>
       {kpi.isError && <ErrBox error={kpi.error} />}
+      {k && (
+        <section className="desk-panel" aria-labelledby="portfolio-signals">
+          <h2 id="portfolio-signals">{t("Hồ sơ doanh nghiệp cần rà soát", "Corporate portfolio alerts")}</h2>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {["NHOM_NO", "HET_HAN_MUC", "DOANH_SO_GIAM"].map((code) => (
+              <Link key={code} to="/corp/customers" search={{ risk: code }}
+                className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 hover:bg-muted">
+                <span>{t(...FLAG_LABEL[code])}</span>
+                <strong className="tabular-nums">{fmtNum(k.flags[code] ?? 0)}</strong>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
       <DeadlineOverview tasks={data.tasks} reference={reference} select={showTasks} />
       <Tasks
         key={boardKey}
