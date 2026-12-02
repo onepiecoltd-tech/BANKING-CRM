@@ -58,5 +58,5 @@ TITLES = {
 LANG_NAMES = {"vi": "Tiếng Việt", "zh": "中文", "en": "English"}
 
 
-# Loại khách: KH mới/tiềm năng (đang theo dõi bán hàng) vs KH hiện hữu TPBank
-LIFECYCLES = {"prospect": "KH mới (tiềm năng)", "existing": "Hiện hữu TPBank"}
+# Loại khách: KH mới/tiềm năng (đang theo dõi bán hàng) vs KH hiện hữu
+LIFECYCLES = {"prospect": "KH mới (tiềm năng)", "existing": "Hiện hữu"}

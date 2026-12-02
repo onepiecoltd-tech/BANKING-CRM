@@ -207,7 +207,7 @@ def _migrate_columns():
     if "lifecycle" not in cols:
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE corp_customers ADD COLUMN lifecycle VARCHAR DEFAULT 'prospect'"))
-            # KH đã có số dư/dư nợ/hạn mức tại TPBank → hiện hữu; còn lại → KH mới
+            # KH đã có số dư/dư nợ/hạn mức tại ngân hàng → hiện hữu; còn lại → KH mới
             conn.execute(text("UPDATE corp_customers SET lifecycle = CASE WHEN COALESCE(loan_outstanding_bn,0) > 0 "
                               "OR COALESCE(casa_balance_bn,0) > 0 OR COALESCE(deposit_bn,0) > 0 "
                               "OR COALESCE(credit_limit_bn,0) > 0 THEN 'existing' ELSE 'prospect' END"))

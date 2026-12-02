@@ -20,7 +20,7 @@ from sqlalchemy import Column, DateTime, String, Text
 from src.accounts.deps import client_ip, current_user
 from src.accounts.service import audit
 from src.database import Base, SessionLocal, engine
-from .access import get_customer_or_403, visible_ids
+from .access import get_customer_or_403, visible_ids, rm_filter
 from .models import CorpCustomer
 
 router = APIRouter(prefix="/api/corp/lookup", tags=["corporate-lookup"])
@@ -82,18 +82,18 @@ def first_phone(raw: str) -> str:
     return ""
 
 
-def apply_to_customer(db, c: CorpCustomer, res: dict) -> list[str]:
-    """Điền vào ô trống của hồ sơ khách; trả danh sách trường đã điền."""
-    filled = []
+def contact_updates(c: CorpCustomer, res: dict) -> dict:
+    """Prepare values for empty contact fields only."""
+    changes = {}
     if res.get("status") != "matched":
-        return filled
-    if res.get("representative") and not c.contact_name:
-        c.contact_name = res["representative"][:160]; filled.append("contact_name")
+        return changes
+    if res.get("representative") and not _clean(c.contact_name):
+        changes["contact_name"] = res["representative"][:160]
         if not c.contact_title:
-            c.contact_title = "GD"; filled.append("contact_title")
+            changes["contact_title"] = "GD"
     if res.get("phone") and not c.contact_phone:
-        c.contact_phone = res["phone"]; filled.append("contact_phone")
-    return filled
+        changes["contact_phone"] = res["phone"]
+    return changes
 
 
 def _row_dict(r: CorpLookup):
@@ -104,6 +104,7 @@ def _row_dict(r: CorpLookup):
 
 class ResultIn(BaseModel):
     status: str
+    only_missing: bool = False
     message: Optional[str] = None
     taxCode: Optional[str] = None
     name: Optional[str] = None
@@ -178,14 +179,28 @@ def save_result(cid: str, body: ResultIn, request: Request, user=Depends(current
     db = SessionLocal()
     try:
         c = get_customer_or_403(db, user, cid)
+        if body.only_missing and _clean(c.contact_name):
+            return {"status": "skipped", "filled": []}
         res = validate_result(c, body)
+        changes = contact_updates(c, res)
+        if changes:
+            expected = {field: getattr(c, field) for field in changes}
+            if body.only_missing:
+                expected["contact_name"] = c.contact_name
+            changed = rm_filter(db.query(CorpCustomer), user).filter_by(
+                customer_id=cid, tax_code=c.tax_code, name=c.name, **expected
+            ).update(changes, synchronize_session=False)
+            if not changed:
+                if body.only_missing:
+                    return {"status": "skipped", "filled": []}
+                raise HTTPException(409, "Hồ sơ vừa thay đổi. Vui lòng tải lại và tra cứu lại.")
         row = db.get(CorpLookup, cid) or CorpLookup(customer_id=cid, tax_code=c.tax_code or "")
         row.tax_code, row.status, row.message, row.checked_at = c.tax_code or "", res["status"], res.get("message"), datetime.utcnow()
         if res["status"] == "matched":
             row.representative, row.address = res["representative"], res["address"]
             row.operating_status, row.phone, row.source_url = res["operating_status"], res["phone"], res["source_url"]
         db.merge(row)
-        res["filled"] = apply_to_customer(db, c, res)
+        res["filled"] = list(changes)
         db.commit()
         audit(user, "customer.lookup", "customer", cid, f"{res['status']} {','.join(res['filled'])}"[:300], client_ip(request))
         return {**_row_dict(db.get(CorpLookup, cid)), "filled": res["filled"]}

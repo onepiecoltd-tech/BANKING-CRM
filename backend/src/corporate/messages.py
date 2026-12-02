@@ -1,12 +1,10 @@
 """Outreach drafts for corporate customers: Zalo / Email / Call script, in vi / zh / en.
 
 Drafts are templates filled with the customer's real numbers. No rates or approvals are promised."""
-import os
 from datetime import datetime
 
+from .access import display_bank_name
 from .catalog import PRODUCTS, TITLES
-
-BANK_NAME = os.getenv("CORP_BANK_NAME", "TPBank")
 
 
 # ── number formatting per language ───────────────────────────────────────────
@@ -290,7 +288,7 @@ def draft(c: dict, mt: dict, product: str, channel: str = "zalo", language: str 
     lang = language or c.get("preferred_language") or "vi"
     if lang not in ("vi", "zh", "en"):
         lang = "vi"
-    bank = bank_name or BANK_NAME
+    bank = display_bank_name(bank_name)
     key = product
     if product == "VAY_VLD" and "VAY_VLD" in (c.get("products_held") or []):
         key = "VAY_VLD_RENEW"
