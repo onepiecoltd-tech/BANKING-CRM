@@ -1,190 +1,177 @@
-// Tra cứu theo MST — cùng luồng với Craftbyte Lead Hunter (mstLookup):
-//   1. Tìm MST trên Cốc Cốc trong một tab nền.
-//   2. Mở lần lượt hồ sơ khớp đúng MST lấy từ chính trang kết quả (không đoán đường dẫn).
-//   3. Chưa khớp thì dùng ô tìm kiếm của Mã Số Thuế (form có token).
-// Kết quả chỉ nhận khi ổn định qua 4 lần đọc; chỉ nhận hồ sơ trùng MST và trùng tên.
-// Đi chậm (nghỉ giữa các hồ sơ và giữa các MST). Gặp HTTP 403/429/503, CAPTCHA, trang chặn → dừng và đưa tab lên trước.
-const COCCOC = 'https://coccoc.com/search?';
-const MASOTHUE = 'https://masothue.com';
-const PROFILE_GAP_MS = 3000;
+// Chỉ tra cứu trên masothue.com, theo thứ tự và bằng form công khai của trang.
+const HOME = 'https://masothue.com/';
+const HOSTS = ['masothue.com', 'www.masothue.com'];
+const URLS = HOSTS.map(host => `https://${host}/*`);
+const LOOKUP_MS = 180_000;
+const POLL_MS = 500;
 const PACE_MS = 5000;
-const READ_ATTEMPTS = 120;          // × 500 ms = 60 giây
-const IDLE_CLOSE_MS = 60000;
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 class Blocked extends Error {}
-
 const signals = new Map();
-chrome.webRequest.onCompleted.addListener(d => {
-  if (![403, 429, 503].includes(d.statusCode)) return;
-  if (d.statusCode !== 429 && d.type !== 'main_frame' && d.type !== 'sub_frame') return;
-  let host = ''; try { host = new URL(d.url).hostname; } catch {}
-  signals.set(d.tabId, { status: d.statusCode, host });
-}, { urls: ['https://coccoc.com/*', 'https://*.coccoc.com/*', 'https://masothue.com/*', 'https://www.masothue.com/*',
-            'https://tracuumasothue.com/*', 'https://www.tracuumasothue.com/*', 'https://yellowpages.vn/*', 'https://www.yellowpages.vn/*'] });
+chrome.webRequest.onCompleted.addListener(({ tabId, statusCode, type }) => {
+  if (type === 'main_frame' && [403, 429, 503].includes(statusCode)) signals.set(tabId, statusCode);
+}, { urls: URLS });
+chrome.webRequest.onBeforeRequest.addListener(({ tabId, type }) => {
+  if (type === 'main_frame') signals.delete(tabId);
+}, { urls: URLS });
 
-let tabId = null, closeTimer = null, chain = Promise.resolve(), lastDone = 0;
+let tabId = null;
+let chain = Promise.resolve();
+let lastDone = 0;
+
+function sourceUrl(raw) {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' && HOSTS.includes(url.hostname) &&
+      !url.port && !url.username && !url.password ? url : null;
+  } catch { return null; }
+}
+
+function profileUrl(raw, taxCode) {
+  const url = sourceUrl(raw);
+  return url && new RegExp(`^/${taxCode}-[a-z0-9-]+/?$`, 'i').test(url.pathname);
+}
 
 async function ensureTab() {
   if (tabId == null) tabId = (await chrome.storage.session.get('tabId')).tabId ?? null;
-  if (tabId != null) { try { await chrome.tabs.get(tabId); return tabId; } catch { tabId = null; } }
-  const tab = await chrome.tabs.create({ url: 'about:blank', active: false });
-  tabId = tab.id;
-  for (let n = 0; n < 20; n++) { const t = await tabInfo(); if (t?.status === 'complete') break; await sleep(150); }
-  await chrome.storage.session.set({ tabId });
-  return tabId;
-}
-
-function scheduleClose() {
-  clearTimeout(closeTimer);
-  closeTimer = setTimeout(async () => {
-    if (tabId != null) { try { await chrome.tabs.remove(tabId); } catch {} tabId = null; await chrome.storage.session.remove('tabId'); }
-  }, IDLE_CLOSE_MS);
-}
-
-// Điều hướng tab nguồn; xác nhận trình duyệt đã nhận lệnh (tab mới tạo đôi khi bỏ qua lệnh đầu tiên), không thì gửi lại.
-async function navigate(url) {
-  signals.delete(tabId);
-  const host = new URL(url).hostname;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await chrome.tabs.update(tabId, { url });
-    for (let n = 0; n < 15; n++) {
-      await sleep(200);
-      const t = await tabInfo();
-      if (!t) return;
-      try { if (new URL(t.pendingUrl || t.url).hostname === host) { await sleep(200); return; } } catch {}
-    }
+  if (tabId != null) {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      if (sourceUrl(tab.pendingUrl || tab.url)) return false;
+    } catch { /* Tab đã đóng. */ }
   }
+  tabId = (await chrome.tabs.create({ url: HOME, active: false })).id;
+  await chrome.storage.session.set({ tabId });
+  return true;
 }
 
-async function tabInfo() { try { return await chrome.tabs.get(tabId); } catch { return null; } }
-
-function checkHttp() {
-  const s = signals.get(tabId);
-  if (!s) return;
-  signals.delete(tabId);
-  throw new Blocked(`${s.host} từ chối truy cập (HTTP ${s.status}).`);
+async function revealTab() {
+  try {
+    const tab = await chrome.tabs.update(tabId, { active: true });
+    await chrome.windows.update(tab.windowId, { focused: true });
+  } catch { /* Tab có thể đã bị đóng. */ }
 }
 
-// Chạy assets của Lead Hunter trong tab (thế giới riêng của tiện ích, trang không can thiệp được).
 async function run(key, action, row) {
   try {
     await chrome.scripting.executeScript({ target: { tabId }, files: [`${key}.js`] });
-    const [out] = await chrome.scripting.executeScript({ target: { tabId }, func: (k, a, r) => window[`__plh_${k}`][a](r), args: [key, action, row] });
+    const [out] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (k, a, r) => window[`__plh_${k}`][a](r),
+      args: [key, action, row],
+    });
     return out?.result ?? null;
-  } catch { return null; }   // trang đang chuyển hướng: đọc lại
+  } catch { return null; }
 }
 
-// Lead Hunter mstCommand: chỉ nhận kết quả khi ổn định qua 4 lần đọc liên tiếp.
-async function mstCommand(action, taxCode) {
-  let previous = '', stable = 0, lastUrl = '';
-  for (let n = 0; n < READ_ATTEMPTS; n++) {
-    checkHttp();
-    const tab = await tabInfo();
-    if (!tab) throw new Error('Tab tra cứu đã bị đóng.');
-    if (tab.url !== lastUrl) { previous = ''; stable = 0; lastUrl = tab.url; }
-    if (tab.status === 'complete') {
-      const r = await run('mst', action, { taxCode });
-      if (r?.blocked) throw new Blocked(r.blocked);
-      if (r && !r.pending) {
-        const { checkedAt, ...data } = r;
-        const stamp = JSON.stringify(data);
-        stable = stamp === previous ? stable + 1 : 1;
-        previous = stamp;
-        if (stable >= 4) return r;
+const norm = value => String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+  .replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^a-z0-9]/g, '');
+const sameName = (a, b) => {
+  const left = norm(a), right = norm(b);
+  return Boolean(left && right && (left.includes(right) || right.includes(left)));
+};
+
+async function waitForResult(taxCode, name, deadline) {
+  let submitted = false;
+  let resultUrl = '';
+  let sameReads = 0;
+  let previous = '';
+  let verifying = false;
+  let formRetried = false;
+
+  while (Date.now() < deadline) {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.status !== 'complete') {
+      await sleep(POLL_MS);
+      continue;
+    }
+    const url = sourceUrl(tab.url);
+    if (!url) throw new Blocked('Tab đã rời khỏi masothue.com.');
+
+    const http = signals.get(tabId);
+    const state = await run('registry', 'pageState', {});
+    if (http === 429 || state === 'blocked' || (http && state !== 'verification')) {
+      throw new Blocked(http ? `masothue.com từ chối truy cập (HTTP ${http}).` : 'masothue.com đã chặn truy cập.');
+    }
+    if (state === 'verification') {
+      if (!verifying) await revealTab();
+      verifying = true;
+      signals.delete(tabId);
+      sameReads = 0;
+      await sleep(POLL_MS);
+      continue;
+    }
+
+    if (state === 'ready' && verifying) {
+      verifying = false;
+      if (submitted && !formRetried && url.pathname === '/') {
+        formRetried = true;
+        submitted = false;
       }
     }
-    await sleep(500);
-  }
-  return null;
-}
 
-const mstProfileUrl = (raw, taxCode) => {
-  try {
-    const u = new URL(raw);
-    return u.protocol === 'https:' && (
-      ['masothue.com', 'www.masothue.com', 'tracuumasothue.com', 'www.tracuumasothue.com'].includes(u.hostname) && new RegExp(`^/${taxCode}-[a-z0-9-]+/?$`, 'i').test(u.pathname)
-      || ['yellowpages.vn', 'www.yellowpages.vn'].includes(u.hostname) && /^\/lgs\/\d+\/[^/]+\.html$/i.test(u.pathname));
-  } catch { return false; }
-};
-const norm = v => String(v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^a-z0-9]/g, '');
-const sameName = (a, b) => !a || !b || norm(a) === norm(b) || norm(a).includes(norm(b)) || norm(b).includes(norm(a));
-
-// Lead Hunter openMstProfileByForm.
-async function openByForm(taxCode) {
-  await navigate(`${MASOTHUE}/`);
-  let submitted = null;
-  for (let n = 0; n < 20 && !submitted?.submitted; n++) {
-    checkHttp();
-    if ((await tabInfo())?.status === 'complete') {
-      submitted = await run('registry', 'search', { query: taxCode });
-      if (submitted?.blocked) throw new Blocked(submitted.blocked);
+    if (profileUrl(url.href, taxCode)) {
+      const profile = await run('mst', 'profile', { taxCode });
+      if (profile?.taxCode === taxCode && profileUrl(profile.sourceURL, taxCode)) {
+        const { checkedAt, ...data } = profile;
+        const stamp = JSON.stringify(data);
+        sameReads = stamp === previous ? sameReads + 1 : 1;
+        previous = stamp;
+        if (sameReads >= 4) {
+          return sameName(name, profile.name) ? { ...profile, status: 'matched', message: 'Khớp MST' } : null;
+        }
+      } else {
+        sameReads = 0;
+      }
+    } else if (/^\/\d{10,12}(?:-\d{3})?-[a-z0-9-]+\/?$/i.test(url.pathname)) {
+      return null;   // Nguồn mở thẳng hồ sơ khác MST.
+    } else if (state === 'ready' && !submitted && url.pathname === '/') {
+      submitted = Boolean((await run('registry', 'search', { taxCode }))?.submitted);
+    } else if (submitted && /^\/Search\/?$/i.test(url.pathname) && resultUrl !== url.href) {
+      const options = await run('registry', 'candidates', {});
+      const profile = options?.urls.find(candidate => profileUrl(candidate, taxCode));
+      if (!profile && options?.empty) return null;
+      if (profile) {
+        resultUrl = url.href;
+        await chrome.tabs.update(tabId, { url: profile });
+      }
     }
-    await sleep(500);
+    await sleep(POLL_MS);
   }
-  if (!submitted?.submitted) return false;
-  for (let n = 0; n < 40; n++) {
-    checkHttp();
-    const tab = await tabInfo();
-    let moved = false; try { moved = new URL(tab.url).pathname !== '/'; } catch {}
-    if (moved && tab.status === 'complete') return true;
-    await sleep(500);
-  }
-  return false;
+
+  if (verifying) throw new Blocked('Đã hết thời gian chờ xác minh (3 phút). Hãy xác minh trên tab Mã Số Thuế rồi tra lại.');
+  throw new Error('Quá 3 phút chưa đọc được kết quả từ masothue.com.');
 }
 
 async function lookup(taxCode, name) {
-  if (!/^(?:\d{10}(?:-\d{3})?|\d{12})$/.test(taxCode || '')) return { status: 'error', message: 'MST không hợp lệ.' };
-  await ensureTab();
-  const result = { status: 'not_found', taxCode };
-  const merge = p => {
-    if (!p || p.taxCode !== taxCode || !p.name || !sameName(name, p.name)) return false;
-    for (const k of ['address', 'representative', 'phone', 'operatingStatus']) if (!result[k] && p[k]) result[k] = p[k];
-    result.name = result.name || p.name; result.sourceURL = result.sourceURL || p.sourceURL;
-    result.status = 'matched'; result.message = 'Khớp MST';
-    return true;
-  };
+  if (!/^(?:\d{10}(?:-\d{3})?|\d{12})$/.test(taxCode)) return { status: 'error', message: 'MST không hợp lệ.' };
   try {
-    await navigate(COCCOC + new URLSearchParams({ query: taxCode }));
-    const found = await mstCommand('search', taxCode);
-    for (const url of (found?.urls || []).filter(u => mstProfileUrl(u, taxCode))) {
-      await sleep(PROFILE_GAP_MS);
-      await navigate(url);
-      if (!merge(await mstCommand('profile', taxCode))) continue;
-      if (result.address && result.representative && result.phone && result.operatingStatus) break;
-    }
-    if (result.status !== 'matched') {
-      await sleep(PROFILE_GAP_MS);
-      if (await openByForm(taxCode)) merge(await mstCommand('profile', taxCode));
-    }
+    if (!(await ensureTab())) await chrome.tabs.update(tabId, { url: HOME });
+    // Chờ trình duyệt bắt đầu điều hướng trước khi đọc trang cũ.
+    await sleep(POLL_MS);
+    return await waitForResult(taxCode, name, Date.now() + LOOKUP_MS)
+      ?? { status: 'not_found', taxCode, message: 'Hồ sơ trên masothue.com không khớp MST hoặc tên doanh nghiệp.' };
   } catch (error) {
     if (error instanceof Blocked) {
-      try { await chrome.tabs.update(tabId, { active: true }); const t = await tabInfo(); if (t) await chrome.windows.update(t.windowId, { focused: true }); } catch {}
-      return { status: 'blocked', message: `${error.message} Đã dừng. Tab nguồn đã được mở để bạn kiểm tra; xác minh xong (nếu có) thì tra lại.` };
+      await revealTab();
+      return { status: 'blocked', message: error.message };
     }
     return { status: 'error', message: error.message };
   }
-  if (result.status !== 'matched') result.message = 'Không tìm thấy hồ sơ khớp MST trên Cốc Cốc và Mã Số Thuế.';
-  return result;
-}
-
-// Hàng đợi tuần tự + nhịp nghỉ giữa các MST.
-function enqueue(fn) {
-  const step = chain.then(async () => {
-    clearTimeout(closeTimer);
-    const wait = lastDone + PACE_MS - Date.now();
-    if (wait > 0) await sleep(wait);
-    try { return await fn(); } finally { lastDone = Date.now(); scheduleClose(); }
-  });
-  chain = step.catch(() => {});
-  return step;
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, send) => {
   if (msg?.kind !== 'bankrm') return;
   if (msg.action === 'ping') { send({ ok: true, version: chrome.runtime.getManifest().version }); return; }
-  if (msg.action === 'lookup') {
-    enqueue(() => lookup(String(msg.taxCode || '').trim(), msg.name || '')).then(send, e => send({ status: 'error', message: String(e?.message || e) }));
-    return true;
-  }
+  if (msg.action !== 'lookup') return;
+  const step = chain.then(async () => {
+    const wait = lastDone + PACE_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    try { return await lookup(String(msg.taxCode || '').trim(), msg.name || ''); }
+    finally { lastDone = Date.now(); }
+  });
+  chain = step.catch(() => {});
+  step.then(send, error => send({ status: 'error', message: String(error?.message || error) }));
+  return true;
 });

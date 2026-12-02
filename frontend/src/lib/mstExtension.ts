@@ -37,7 +37,5 @@ export async function extensionAvailable(): Promise<boolean> {
 /** Tra một MST; tiện ích tự xếp hàng và nghỉ giữa các lượt. Trả null nếu quá 4 phút không phản hồi. */
 export const extLookup = (taxCode: string, name: string) => call<ExtResult>("lookup", { taxCode, name }, 240_000);
 
-export const coccocSearchUrl = (taxCode: string) => `https://coccoc.com/search?${new URLSearchParams({ query: taxCode })}`;
-
 export const NO_EXTENSION_MSG =
   "Chưa thấy tiện ích “BankRM CRM – Tra cứu MST”. Hãy cài tiện ích vào Cốc Cốc (hướng dẫn trong thư mục extension/coccoc-mst) và mở CRM bằng Cốc Cốc.";
