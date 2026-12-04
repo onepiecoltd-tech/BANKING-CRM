@@ -61,7 +61,7 @@ export function BranchPage() {
             <button onClick={() => branch.refetch()}>{t("Thử lại", "Retry")}</button>
           </>
         ) : (
-          t("Đang tải chi nhánh…", "Loading branch…")
+          t("Đang tải dữ liệu…", "Loading data…")
         )}
       </div>
     );
@@ -111,7 +111,7 @@ export function BranchPage() {
         </span>
       </div>
       <header className="desk-title">
-        <h1>{t("Điều hành chi nhánh", "Branch operations")}</h1>
+        <h1>{t("Điều hành", "Operations")}</h1>
         <p>
           {isAdmin
             ? t(

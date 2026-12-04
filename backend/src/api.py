@@ -37,6 +37,7 @@ from src.branch.ledger import router as integrity_router, digest as revision_dig
 from src.accounts.models import AppUser
 from src.accounts.deps import current_user
 from src.branch.router import router as branch_router
+from src.branch.goals import router as goals_router
 from src.branch.ai import router as branch_ai_router
 from src.branch.mcp import router as branch_mcp_router
 from src.accounts.router import router as accounts_router
@@ -62,6 +63,7 @@ app.add_middleware(
 app.middleware("http")(auth_middleware)   # mọi /api/* (trừ health/auth) đều yêu cầu đăng nhập
 app.include_router(accounts_router)
 app.include_router(branch_router)
+app.include_router(goals_router)
 app.include_router(portfolio_router)
 app.include_router(integrity_router)
 app.include_router(branch_ai_router)

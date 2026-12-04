@@ -66,7 +66,7 @@ def validate_customer(d: dict) -> list[str]:
     if d["ownership"] not in ("Nội địa", "FDI"):
         errs.append("Loại hình phải là 'Nội địa' hoặc 'FDI'")
     if d.get("tax_code") and not re.fullmatch(r"\d{10}(-\d{3})?", d["tax_code"]):
-        errs.append("Mã số thuế phải gồm 10 chữ số (hoặc 10 số-3 số cho chi nhánh)")
+        errs.append("Mã số thuế cần 10 chữ số hoặc 10 chữ số kèm dấu gạch nối và 3 chữ số")
     if d.get("contact_email") and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", d["contact_email"]):
         errs.append("Email liên hệ không hợp lệ")
     if d.get("contact_phone") and not re.fullmatch(r"\+?\d{8,13}", d["contact_phone"]):

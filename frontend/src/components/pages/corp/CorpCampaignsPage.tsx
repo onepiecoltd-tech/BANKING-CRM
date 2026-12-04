@@ -29,8 +29,8 @@ export function CorpCampaignsPage({ openId }: { openId?: number }) {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={t("Chiến dịch tiếp cận", "Outreach campaigns")}
-        right={<Link to="/corp/outreach"><Btn kind="primary"><Plus className="w-3.5 h-3.5" /> {t("Tạo chiến dịch mới", "New campaign")}</Btn></Link>}
+        title={t("Chiến dịch KHDN", "Corporate campaigns")}
+        right={<Link to="/corp/outreach"><Btn kind="primary"><Plus className="w-3.5 h-3.5" /> {t("Tạo chiến dịch KHDN", "New corporate campaign")}</Btn></Link>}
       />
       <ErrBox error={error} />
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">

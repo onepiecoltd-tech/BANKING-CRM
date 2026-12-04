@@ -1,7 +1,7 @@
 {
-  "name": "Craftbyte CRM · Quản lý chi nhánh",
+  "name": "Craftbyte CRM",
   "short_name": "Craftbyte CRM",
-  "description": "Điều hành chi nhánh, khách hàng và công việc theo phòng nghiệp vụ",
+  "description": "Điều hành, khách hàng và công việc theo phòng nghiệp vụ",
   "lang": "vi",
   "start_url": "/",
   "scope": "/",

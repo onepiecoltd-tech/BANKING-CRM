@@ -1,4 +1,5 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { CorpSettingsPage } from "@/components/pages/corp/CorpSettingsPage";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-export const Route = createFileRoute("/corp/settings")({ component: CorpSettingsPage });
+export const Route = createFileRoute("/corp/settings")({
+  beforeLoad: () => { throw redirect({ to: "/settings", replace: true }); },
+});

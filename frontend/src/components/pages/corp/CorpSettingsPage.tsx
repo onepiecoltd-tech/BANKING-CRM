@@ -4,7 +4,7 @@ import { CheckCircle2, XCircle, Download } from "lucide-react";
 import { corpX, type CorpSettings } from "@/lib/corpApiExt";
 import { useAuth } from "@/lib/auth";
 import { t } from "@/lib/i18n";
-import { PageHeader, Card, Btn, ErrBox, Spinner, Stat, inputCls } from "./shared";
+import { PageHeader, Card, Btn, ErrBox, Spinner, inputCls } from "./shared";
 
 function Toggle({ on, onChange, label, hint }: { on: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
   return (
@@ -54,22 +54,19 @@ function SettingsInner() {
   });
   const backup = useMutation({ mutationFn: corpX.downloadBackup, onSuccess: () => qc.invalidateQueries({ queryKey: ["corp", "settings"] }) });
 
+  if (error && !data) return <ErrBox error={error} />;
   if (isLoading || !data) return <Spinner />;
   const sys = data.system;
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t("Quản trị & Cài đặt (Doanh nghiệp)", "Admin & settings (Corporate)")} />
+      <PageHeader title={t("Cài đặt vận hành", "Operating settings")} />
       <ErrBox error={error} />
-
-      <div className="max-w-sm">
-        <Stat label={t("Khách hàng DN trong hệ thống", "Corporate customers")} value={sys.corp_customers ?? 0} />
-      </div>
 
       <div className="grid lg:grid-cols-2 gap-6">
         <Card title={t("Quy tắc tiếp cận khách hàng", "Outreach rules")}>
           <div className="space-y-3">
-            <label className="block"><span className="block text-[11px] text-muted-foreground mb-1">{t("Tên ngân hàng / chi nhánh (hiện trong tin nhắn)", "Bank / branch name (used in messages)")}</span>
+            <label className="block"><span className="block text-[11px] text-muted-foreground mb-1">{t("Tên đơn vị gửi tin", "Sender organization")}</span>
               <input className={`${inputCls} w-full`} value={f.bank_name ?? ""} onChange={(e) => set("bank_name", e.target.value)} /></label>
             <div className="grid grid-cols-2 gap-3">
               <label className="block"><span className="block text-[11px] text-muted-foreground mb-1">{t("Giãn cách tối thiểu giữa 2 lần liên hệ (ngày)", "Min days between contacts")}</span>

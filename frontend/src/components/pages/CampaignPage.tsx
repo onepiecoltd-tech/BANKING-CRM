@@ -429,7 +429,7 @@ export function CampaignPage() {
           <Rocket className="w-5 h-5 text-primary-foreground" />
         </div>
         <div>
-          <h1 className="text-2xl font-display font-bold">{t("Campaign Builder")}</h1>
+          <h1 className="text-2xl font-display font-bold">{t("Chiến dịch Cá nhân", "Retail campaigns")}</h1>
           <p className="text-sm text-muted-foreground">{t("Find and reach the right customers in under 45 seconds")}</p>
         </div>
       </div>
