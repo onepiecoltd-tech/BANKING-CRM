@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BankRM CRM – Tra cứu MST",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Tra cứu thông tin doanh nghiệp trên masothue.com và chờ xác minh thủ công khi trang yêu cầu.",
   "permissions": ["tabs", "scripting", "storage", "webRequest"],
   "host_permissions": ["https://masothue.com/*", "https://www.masothue.com/*"],

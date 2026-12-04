@@ -2,7 +2,7 @@
 const HOME = 'https://masothue.com/';
 const HOSTS = ['masothue.com', 'www.masothue.com'];
 const URLS = HOSTS.map(host => `https://${host}/*`);
-const LOOKUP_MS = 180_000;
+const LOOKUP_MS = 30_000;
 const POLL_MS = 500;
 const PACE_MS = 5000;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -33,7 +33,7 @@ function profileUrl(raw, taxCode) {
   return url && new RegExp(`^/${taxCode}-[a-z0-9-]+/?$`, 'i').test(url.pathname);
 }
 
-async function ensureTab() {
+async function ensureTab(deadline) {
   if (tabId == null) tabId = (await chrome.storage.session.get('tabId')).tabId ?? null;
   if (tabId != null) {
     try {
@@ -41,6 +41,7 @@ async function ensureTab() {
       if (sourceUrl(tab.pendingUrl || tab.url)) return false;
     } catch { /* Tab đã đóng. */ }
   }
+  if (Date.now() >= deadline) throw new Error('Lượt tra đã hết hạn 30 giây.');
   tabId = (await chrome.tabs.create({ url: HOME, active: false })).id;
   await chrome.storage.session.set({ tabId });
   return true;
@@ -80,11 +81,12 @@ async function waitForResult(taxCode, name, deadline) {
   let previous = '';
   let verifying = false;
   let formRetried = false;
+  const nextPoll = () => sleep(Math.max(0, Math.min(POLL_MS, deadline - Date.now())));
 
   while (Date.now() < deadline) {
     const tab = await chrome.tabs.get(tabId);
     if (tab.pendingUrl || !tab.url) {
-      await sleep(POLL_MS);
+      await nextPoll();
       continue;
     }
     const url = sourceUrl(tab.url);
@@ -92,6 +94,7 @@ async function waitForResult(taxCode, name, deadline) {
 
     const http = signals.get(tabId);
     const state = await run('registry', 'pageState', {});
+    if (Date.now() >= deadline) break;
     if (http === 429 || state === 'blocked') {
       throw new Blocked(http ? `masothue.com từ chối truy cập (HTTP ${http}).` : 'masothue.com đã chặn truy cập.');
     }
@@ -100,12 +103,12 @@ async function waitForResult(taxCode, name, deadline) {
       verifying = true;
       signals.delete(tabId);
       sameReads = 0;
-      await sleep(POLL_MS);
+      await nextPoll();
       continue;
     }
 
     if (state !== 'ready') {
-      await sleep(POLL_MS);
+      await nextPoll();
       continue;
     }
     if (http && tab.status === 'complete') throw new Blocked(`masothue.com từ chối truy cập (HTTP ${http}).`);
@@ -133,34 +136,35 @@ async function waitForResult(taxCode, name, deadline) {
     } else if (/^\/\d{10,12}(?:-\d{3})?-[a-z0-9-]+\/?$/i.test(url.pathname)) {
       return null;   // Nguồn mở thẳng hồ sơ khác MST.
     } else if (!submitted) {
-      const result = await run('registry', 'search', { taxCode });
+      const result = await run('registry', 'search', { taxCode, deadline });
       filled ||= Boolean(result?.filled || result?.submitted);
       submitted = Boolean(result?.submitted);
     } else if (/^\/Search\/?$/i.test(url.pathname) && resultUrl !== url.href) {
       const options = await run('registry', 'candidates', {});
       const profile = options?.urls.find(candidate => profileUrl(candidate, taxCode));
       if (!profile && options?.empty) return null;
-      if (profile) {
+      if (profile && Date.now() < deadline) {
         resultUrl = url.href;
         await chrome.tabs.update(tabId, { url: profile });
       }
     }
-    await sleep(POLL_MS);
+    await nextPoll();
   }
 
-  if (verifying) throw new Blocked('Đã hết thời gian chờ xác minh (3 phút). Hãy xác minh trên tab Mã Số Thuế rồi tra lại.');
-  if (!filled) throw new Error('Không tìm thấy ô nhập MST trên masothue.com trong 3 phút.');
-  if (!submitted) throw new Error('Đã điền MST nhưng nút tìm kiếm vẫn chưa sẵn sàng sau 3 phút.');
-  throw new Error('Quá 3 phút chưa đọc được kết quả từ masothue.com.');
+  if (verifying) throw new Blocked('Đã hết thời gian chờ xác minh (30 giây). Hãy xác minh trên tab Mã Số Thuế rồi tra lại.');
+  if (!filled) throw new Error('Không tìm thấy ô nhập MST trên masothue.com trong 30 giây.');
+  if (!submitted) throw new Error('Đã điền MST nhưng nút tìm kiếm vẫn chưa sẵn sàng sau 30 giây.');
+  throw new Error('Quá 30 giây chưa đọc được kết quả từ masothue.com.');
 }
 
-async function lookup(taxCode, name) {
+async function lookup(taxCode, name, deadline) {
   if (!/^(?:\d{10}(?:-\d{3})?|\d{12})$/.test(taxCode)) return { status: 'error', message: 'MST không hợp lệ.' };
   try {
-    if (!(await ensureTab())) await chrome.tabs.update(tabId, { url: HOME });
+    const created = await ensureTab(deadline);
+    if (!created && Date.now() < deadline) await chrome.tabs.update(tabId, { url: HOME });
     // Chờ trình duyệt bắt đầu điều hướng trước khi đọc trang cũ.
     await sleep(POLL_MS);
-    return await waitForResult(taxCode, name, Date.now() + LOOKUP_MS)
+    return await waitForResult(taxCode, name, deadline)
       ?? { status: 'not_found', taxCode, message: 'Hồ sơ trên masothue.com không khớp MST hoặc tên doanh nghiệp.' };
   } catch (error) {
     if (error instanceof Blocked) {
@@ -175,13 +179,27 @@ chrome.runtime.onMessage.addListener((msg, _sender, send) => {
   if (msg?.kind !== 'bankrm') return;
   if (msg.action === 'ping') { send({ ok: true, version: chrome.runtime.getManifest().version }); return; }
   if (msg.action !== 'lookup') return;
+  const localDeadline = Date.now() + LOOKUP_MS;
+  // Allow the worker's final status to reach the CRM before its own timeout.
+  const expires = Number.isFinite(msg.deadline) ? Math.min(localDeadline, msg.deadline) : localDeadline;
+  const deadline = expires - 200;
+  let answered = false;
+  function reply(result) {
+    if (answered) return;
+    answered = true;
+    clearTimeout(timer);
+    send(result);
+  }
+  const timer = setTimeout(() => reply({ status: 'error', message: 'Tab tra cứu chưa phản hồi sau 30 giây.' }),
+    Math.max(0, expires - Date.now()));
   const step = chain.then(async () => {
     const wait = lastDone + PACE_MS - Date.now();
-    if (wait > 0) await sleep(wait);
-    try { return await lookup(String(msg.taxCode || '').trim(), msg.name || ''); }
+    if (wait > 0) await sleep(Math.min(wait, Math.max(0, deadline - Date.now())));
+    if (Date.now() >= deadline) return { status: 'error', message: 'Lượt tra đã hết hạn 30 giây khi chờ trong hàng đợi.' };
+    try { return await lookup(String(msg.taxCode || '').trim(), msg.name || '', deadline); }
     finally { lastDone = Date.now(); }
   });
   chain = step.catch(() => {});
-  step.then(send, error => send({ status: 'error', message: String(error?.message || error) }));
+  step.then(reply, error => reply({ status: 'error', message: String(error?.message || error) }));
   return true;
 });

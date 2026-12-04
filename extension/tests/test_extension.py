@@ -1,6 +1,6 @@
 """Chạy tiện ích thật trong Chrome for Testing; masothue.com và trang CRM được thay bằng trang mẫu (không cần mạng).
 Chạy: xvfb-run -a python3 -m pytest extension/tests -q"""
-import os, tempfile
+import os, tempfile, time
 from playwright.sync_api import sync_playwright
 
 EXT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "coccoc-mst"))
@@ -16,7 +16,7 @@ HOME = ('<html><body><form action="/Search/"><input name="q"><input type="hidden
 CRM = "<html><body>CRM</body></html>"
 LOOKUP_JS = """([mst,name]) => new Promise(res => {
   const id = 'x' + Math.random();
-  const timeout = setTimeout(() => res({status:'test_timeout'}), 18000);
+  const timeout = setTimeout(() => res({status:'test_timeout'}), 36000);
   addEventListener('message', e => { if (e.data?.channel === 'bankrm-ext' && e.data.type === 'response' && e.data.id === id) { clearTimeout(timeout); res(e.data.result); } });
   postMessage({channel: 'bankrm-crm', id, action: 'lookup', taxCode: mst, name}, location.origin);
 })"""
@@ -141,3 +141,17 @@ def test_visible_form_receives_input_after_verification():
     result = lookup(handler)
     assert calls == [[MST]], (result, calls)
     assert result["status"] == "matched", result
+
+def test_verification_stops_after_30_seconds():
+    opened = []
+    def handler(url):
+        if url.startswith("http://127.0.0.1"):
+            return 200, CRM
+        assert url.rstrip("/") == "https://masothue.com", url
+        opened.append(time.monotonic())
+        return 200, "<title>Just a moment</title><body>Verify you are human</body>"
+
+    result = lookup(handler)
+    assert result["status"] == "blocked" and "30 giây" in result["message"], result
+    assert len(opened) == 1
+    assert 28 <= time.monotonic() - opened[0] <= 33
