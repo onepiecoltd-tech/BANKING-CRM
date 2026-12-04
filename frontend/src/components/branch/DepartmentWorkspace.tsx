@@ -40,7 +40,7 @@ export function DepartmentWorkspace({ code }: { code: Office }) {
             </thead>
             <tbody>
               {q.data.owners.map((o) => {
-                const rows = q.data!.tasks.filter((w) => w.owner_id === o.id);
+                const rows = data.tasks.filter((w) => w.owner_id === o.id);
                 return (
                   <tr key={o.id}>
                     <td>{o.name}</td>

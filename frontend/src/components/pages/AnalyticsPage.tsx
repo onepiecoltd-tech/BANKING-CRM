@@ -177,7 +177,7 @@ export function AnalyticsPage() {
     return (
       <div className="space-y-5">
         <PageHeader
-          title={t("Analytics")}
+          title={t("Phân tích khách hàng cá nhân", "Retail analytics")}
           subtitle={t("Deep performance analytics across campaigns, customers, and AI workflows.")}
         />
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
@@ -197,7 +197,7 @@ export function AnalyticsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title={t("Analytics")}
+        title={t("Phân tích khách hàng cá nhân", "Retail analytics")}
         subtitle={t("Deep performance analytics across campaigns, customers, and AI workflows.")}
       />
 
