@@ -74,6 +74,7 @@ const sameName = (a, b) => {
 
 async function waitForResult(taxCode, name, deadline) {
   let submitted = false;
+  let filled = false;
   let resultUrl = '';
   let sameReads = 0;
   let previous = '';
@@ -82,7 +83,7 @@ async function waitForResult(taxCode, name, deadline) {
 
   while (Date.now() < deadline) {
     const tab = await chrome.tabs.get(tabId);
-    if (tab.status !== 'complete') {
+    if (tab.pendingUrl || !tab.url) {
       await sleep(POLL_MS);
       continue;
     }
@@ -91,7 +92,7 @@ async function waitForResult(taxCode, name, deadline) {
 
     const http = signals.get(tabId);
     const state = await run('registry', 'pageState', {});
-    if (http === 429 || state === 'blocked' || (http && state !== 'verification')) {
+    if (http === 429 || state === 'blocked') {
       throw new Blocked(http ? `masothue.com từ chối truy cập (HTTP ${http}).` : 'masothue.com đã chặn truy cập.');
     }
     if (state === 'verification') {
@@ -103,7 +104,12 @@ async function waitForResult(taxCode, name, deadline) {
       continue;
     }
 
-    if (state === 'ready' && verifying) {
+    if (state !== 'ready') {
+      await sleep(POLL_MS);
+      continue;
+    }
+    if (http && tab.status === 'complete') throw new Blocked(`masothue.com từ chối truy cập (HTTP ${http}).`);
+    if (verifying) {
       verifying = false;
       if (submitted && !formRetried && url.pathname === '/') {
         formRetried = true;
@@ -126,9 +132,11 @@ async function waitForResult(taxCode, name, deadline) {
       }
     } else if (/^\/\d{10,12}(?:-\d{3})?-[a-z0-9-]+\/?$/i.test(url.pathname)) {
       return null;   // Nguồn mở thẳng hồ sơ khác MST.
-    } else if (state === 'ready' && !submitted && url.pathname === '/') {
-      submitted = Boolean((await run('registry', 'search', { taxCode }))?.submitted);
-    } else if (submitted && /^\/Search\/?$/i.test(url.pathname) && resultUrl !== url.href) {
+    } else if (!submitted) {
+      const result = await run('registry', 'search', { taxCode });
+      filled ||= Boolean(result?.filled || result?.submitted);
+      submitted = Boolean(result?.submitted);
+    } else if (/^\/Search\/?$/i.test(url.pathname) && resultUrl !== url.href) {
       const options = await run('registry', 'candidates', {});
       const profile = options?.urls.find(candidate => profileUrl(candidate, taxCode));
       if (!profile && options?.empty) return null;
@@ -141,6 +149,8 @@ async function waitForResult(taxCode, name, deadline) {
   }
 
   if (verifying) throw new Blocked('Đã hết thời gian chờ xác minh (3 phút). Hãy xác minh trên tab Mã Số Thuế rồi tra lại.');
+  if (!filled) throw new Error('Không tìm thấy ô nhập MST trên masothue.com trong 3 phút.');
+  if (!submitted) throw new Error('Đã điền MST nhưng nút tìm kiếm vẫn chưa sẵn sàng sau 3 phút.');
   throw new Error('Quá 3 phút chưa đọc được kết quả từ masothue.com.');
 }
 
