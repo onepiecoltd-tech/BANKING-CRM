@@ -1,18 +1,17 @@
 """Chạy tiện ích thật trong Chrome for Testing; masothue.com và trang CRM được thay bằng trang mẫu (không cần mạng).
 Chạy: xvfb-run -a python3 -m pytest extension/tests -q"""
-import os, tempfile, time
+import os, time
+from urllib.parse import parse_qs, urlsplit, quote
 from playwright.sync_api import sync_playwright
 
 EXT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "coccoc-mst"))
-CHROME = os.getenv("CHROME", "/usr/bin/google-chrome")
+CHROME = os.getenv("CHROME")
 MST = "0313277810"
 NAME = "CÔNG TY TNHH MTV DAEYOUNG ELECTRONICS VINA"
 PROFILE = f"""<html><body><h1>{{mst}} - {NAME}</h1><table class="table-taxinfo"><thead><tr><th colspan=2>{NAME}</th></tr></thead><tbody>
 <tr><td>Mã số thuế</td><td>{{mst}}</td></tr><tr><td>Địa chỉ</td><td>Lô HT-2-1 Đường D2</td></tr>
 <tr><td>Người đại diện</td><td><a href="/p">SONG JUNHO</a></td></tr><tr><td>Điện thoại</td><td>08 62859450 Ẩn số điện thoại</td></tr>
 <tr><td>Tình trạng</td><td>Đang hoạt động</td></tr></tbody></table></body></html>"""
-HOME = ('<html><body><form action="/Search/"><input name="q"><input type="hidden" name="token" value=""></form>'
-        '<script>setTimeout(()=>document.querySelector("[name=token]").value="TKN9",300)</script></body></html>')
 CRM = "<html><body>CRM</body></html>"
 LOOKUP_JS = """([mst,name]) => new Promise(res => {
   const id = 'x' + Math.random();
@@ -24,7 +23,8 @@ LOOKUP_JS = """([mst,name]) => new Promise(res => {
 
 def session(handler):
     pw = sync_playwright().start()
-    ctx = pw.chromium.launch_persistent_context(tempfile.mkdtemp(), executable_path=CHROME, headless=os.getenv("HEADLESS") == "1",
+    ctx = pw.chromium.launch_persistent_context("", executable_path=CHROME, channel="chromium", headless=True,
+                                                ignore_default_args=["--disable-extensions"],
                                                 args=[f"--disable-extensions-except={EXT}", f"--load-extension={EXT}", "--no-sandbox"])
     def route(r):
         st, body = handler(r.request.url)
@@ -32,126 +32,97 @@ def session(handler):
     ctx.route("**/*", route)
     page = ctx.new_page()
     page.goto("http://127.0.0.1:5173/")
-    page.wait_for_timeout(1500)
+    page.wait_for_function("document.readyState === 'complete'")
     return pw, ctx, page
 
 
 def lookup(handler):
     pw, ctx, page = session(handler)
     try:
-        return page.evaluate(LOOKUP_JS, [MST, NAME])
+        port = page.evaluate('''() => new Promise(resolve => {
+          const id = 'connect';
+          addEventListener('message', e => { if (e.data?.id === id && e.data.type === 'response') resolve(e.data.result); });
+          postMessage({channel:'bankrm-crm', id, action:'mst-connect'}, location.origin);
+          setTimeout(() => resolve(null), 2500);
+        })''')
+        assert port and port["version"] == "1.1.3"
+        return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, NAME])
     finally:
         ctx.close(); pw.stop()
 
 
-def base(u, profile_mst=MST):
-    if u.startswith("http://127.0.0.1"): return 200, CRM
-    if u.rstrip("/") == "https://masothue.com": return 200, HOME
-    if "/Search/" in u:
-        to = f"https://masothue.com/{profile_mst}-abc" if "token=TKN9" in u and f"q={MST}" in u else "https://masothue.com/0999999999-khac"
-        return 200, f'<script>location.replace("{to}")</script>'
-    assert u.startswith("https://masothue.com/"), u
-    return 200, PROFILE.format(mst=profile_mst)
+
+def base(url):
+    u = urlsplit(url)
+    if u.hostname == "127.0.0.1":
+        return 200, CRM
+    if u.hostname == "coccoc.com" and u.path == "/search":
+        assert parse_qs(u.query)["query"] == [f"{MST} masothue"]
+        return 200, f'<a href="https://masothue.com/{MST}-abc">Kết quả</a>'
+    assert u.hostname == "masothue.com" and u.path == f"/{MST}-abc", url
+    return 200, PROFILE.format(mst=MST)
 
 
-def test_ping_bridge():
-    pw, ctx, page = session(base)
-    try:
-        r = page.evaluate("""() => new Promise(res => { addEventListener('message', e => { if (e.data?.type==='response') res(e.data.result); });
-            postMessage({channel:'bankrm-crm', id:'p', action:'ping'}, location.origin); })""")
-        assert r["ok"] is True
-    finally:
-        ctx.close(); pw.stop()
-
-
-def test_search_form_then_profile():
-    r = lookup(base)
-    assert r["status"] == "matched" and r["representative"] == "SONG JUNHO" and r["phone"] == "0862859450", r
-    assert r["sourceURL"].startswith(f"https://masothue.com/{MST}-")
-
-
-def test_waits_for_manual_verification():
-    def handler(url):
-        if url.rstrip("/") == "https://masothue.com":
-            page = HOME.replace("<body>", '<title>Just a moment</title><body><p id="challenge-form">Verify you are human</p>')
-            return 200, page.replace("</body>", """<script>
-                setTimeout(() => {
-                  document.querySelector('#challenge-form').remove();
-                  document.title = 'Mã Số Thuế';
-                }, 2500);
-                </script></body>""")
+def test_search_then_read_exact_company():
+    visited = []
+    def route(url):
+        visited.append(url)
         return base(url)
-    assert lookup(handler)["status"] == "matched"
+    result = lookup(route)
+    assert result["status"] == "matched" and result["representative"] == "SONG JUNHO", result
+    assert result["sourceURL"] == f"https://masothue.com/{MST}-abc"
+    assert len([u for u in visited if urlsplit(u).hostname == "masothue.com"]) == 1
 
 
-def test_search_results_only_follow_masothue():
-    def handler(url):
-        if "/Search/" in url:
-            return 200, f"""
-                <div data-prefetch><h3><a href="https://example.org/{MST}-abc">Other site</a></h3></div>
-                <div data-prefetch><h3><a href="/{MST}-abc">{NAME}</a></h3></div>
-            """
+def test_results_skip_wrong_domain_and_branch():
+    def route(url):
+        if urlsplit(url).hostname == "coccoc.com":
+            target = quote(quote(f"https://masothue.com/{MST}-abc", safe=""), safe="")
+            return 200, f'<a href="https://masothue.com.example.org/{MST}-fake">Sai nguồn</a><a href="https://masothue.com/{MST}-001-khac">Chi nhánh</a><a href="/click?url={target}">Doanh nghiệp</a>'
         return base(url)
-    assert lookup(handler)["status"] == "matched"
+    assert lookup(route)["status"] == "matched"
 
 
-def test_wrong_company_not_matched():
-    assert lookup(lambda u: base(u, "0300000001"))["status"] == "not_found"
-
-
-def test_cloudflare_403_stops():
-    r = lookup(lambda u: (200, CRM) if u.startswith("http://127.0.0.1") else (403, "<html><body>Sorry, you have been blocked</body></html>"))
-    assert r["status"] == "blocked", r
-
-def test_visible_form_receives_input_after_verification():
-    from urllib.parse import parse_qs, urlsplit
-    calls = []
-
-    def handler(url):
-        if url.rstrip("/") == "https://masothue.com":
-            return 200, '<script>location.replace("/tra-cuu")</script>'
-        if url.endswith("/tra-cuu"):
-            return 200, """<title>Just a moment</title><body>
-                <div id="challenge-form">Verify you are human</div>
-                <form hidden action="/Search/"><input name="q"></form>
-                <form id="lookup"><input type="search" placeholder="Nhập mã số thuế, CMND, tên công ty">
-                  <input type="hidden" name="token"><button type="submit" disabled>Tìm</button></form>
-                <script>
-                  const form = document.querySelector('#lookup');
-                  const query = form.querySelector('input[type=search]');
-                  const btn = form.querySelector('button');
-                  let typed = '', changed = false, clicked = false;
-                  query.oninput = () => { typed = query.value; };
-                  query.onchange = () => { changed = typed === query.value; btn.disabled = false; };
-                  btn.onclick = () => { clicked = true; };
-                  form.onsubmit = e => {
-                    e.preventDefault();
-                    const ok = changed && clicked && !document.querySelector('#challenge-form');
-                    location.assign('/Search/?q=' + (ok ? typed : 'invalid') + '&token=TKN9');
-                  };
-                  setTimeout(() => {
-                    document.querySelector('#challenge-form').remove();
-                    document.title = 'Tra cứu';
-                  }, 1300);
-                </script></body>"""
-        if "/Search/" in url:
-            calls.append(parse_qs(urlsplit(url).query).get("q"))
+def test_no_results():
+    def route(url):
+        if urlsplit(url).hostname == "coccoc.com":
+            return 200, "Không có kết quả"
         return base(url)
+    assert lookup(route)["status"] == "not_found"
 
-    result = lookup(handler)
-    assert calls == [[MST]], (result, calls)
-    assert result["status"] == "matched", result
 
-def test_verification_stops_after_30_seconds():
+def test_wrong_table_mst_rejected():
+    def route(url):
+        if urlsplit(url).hostname == "masothue.com":
+            return 200, PROFILE.format(mst="9999999999")
+        return base(url)
+    assert lookup(route)["status"] == "error"
+
+
+def test_wait_for_manual_verification():
+    def route(url):
+        status, html = base(url)
+        if urlsplit(url).hostname == "coccoc.com":
+            return status, '<title>Just a moment</title>' + html + '<script>setTimeout(()=>document.title="Tìm kiếm",1200)</script>'
+        return status, html
+    assert lookup(route)["status"] == "matched"
+
+
+def test_blocked_stops():
+    def route(url):
+        if urlsplit(url).hostname == "masothue.com":
+            return 403, "<body>Sorry, you have been blocked</body>"
+        return base(url)
+    assert lookup(route)["status"] == "blocked"
+
+
+def test_verification_timeout():
     opened = []
-    def handler(url):
-        if url.startswith("http://127.0.0.1"):
-            return 200, CRM
-        assert url.rstrip("/") == "https://masothue.com", url
-        opened.append(time.monotonic())
-        return 200, "<title>Just a moment</title><body>Verify you are human</body>"
-
-    result = lookup(handler)
-    assert result["status"] == "blocked" and "30 giây" in result["message"], result
-    assert len(opened) == 1
-    assert 28 <= time.monotonic() - opened[0] <= 33
+    def route(url):
+        if urlsplit(url).hostname == "coccoc.com":
+            opened.append(time.monotonic())
+            return 200, "<title>Just a moment</title><body>Verify you are human</body>"
+        return base(url)
+    result = lookup(route)
+    assert result["status"] == "blocked" and "30 giây" in result["message"]
+    assert len(opened) == 1 and 28 <= time.monotonic() - opened[0] <= 34

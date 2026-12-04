@@ -7,7 +7,7 @@ import { t, fmtBn, fmtNum } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { corpX } from "@/lib/corpApiExt";
 import { CustomerFormDialog } from "./CustomerForm";
-import { extensionAvailable, extLookup, NO_EXTENSION_MSG } from "@/lib/mstExtension";
+import { connectLookup, extLookup, MST_PACKAGE } from "@/lib/mstExtension";
 import { Modal, Btn, inputCls, ErrBox } from "./shared";
 import { TierBadge, FlagBadge, useMeta, useRmOptions, productName, fmtDate, LANG_LABEL, CHANNEL_LABEL, copyText } from "./shared";
 
@@ -127,8 +127,8 @@ function MstLookup({ id, taxCode, name }: { id: string; taxCode: string; name: s
   const run = useMutation({
     mutationFn: async () => {
       setNoExt(false);
-      if (!(await extensionAvailable())) { setNoExt(true); throw new Error(NO_EXTENSION_MSG); }
-      const r = await extLookup(taxCode, name);
+      const ext = await connectLookup().catch((error) => { setNoExt(true); throw error; });
+      const r = await extLookup(ext, taxCode, name);
       if (!r) throw new Error(t("Tiện ích không phản hồi sau 30 giây.", "Extension did not respond within 30 seconds."));
       return corpX.lookupSave(id, r);
     },
@@ -138,8 +138,8 @@ function MstLookup({ id, taxCode, name }: { id: string; taxCode: string; name: s
   return (
     <div className="text-right">
       <Btn onClick={() => run.mutate()} disabled={run.isPending}>{run.isPending ? t("Đang tra trên Mã Số Thuế…", "Looking up…") : t("Tra cứu theo MST", "Look up by tax code")}</Btn>
-      {run.error && <div className="text-[11px] text-destructive mt-1 max-w-[340px] ml-auto">{(run.error as Error).message}</div>}
-      {noExt && <a href="https://masothue.com/" target="_blank" rel="noreferrer" className="text-[11px] underline">{t("Mở masothue.com để tra thủ công", "Look up manually on masothue.com")}</a>}
+      {run.error && <div role="alert" className="text-[11px] text-destructive mt-1 max-w-[340px] ml-auto">{(run.error as Error).message}</div>}
+      {noExt && <div className="flex justify-end gap-3 text-xs underline"><a href={MST_PACKAGE} download>{t("Tải tiện ích 1.1.3", "Download extension 1.1.3")}</a><a href="https://masothue.com/" target="_blank" rel="noreferrer">{t("Tra thủ công", "Manual lookup")}</a></div>}
       {!run.error && r && r.status !== "none" && (
         <div className="text-[11px] text-muted-foreground mt-1 max-w-[340px] ml-auto">
           {r.status === "matched" ? (

@@ -1,69 +1,36 @@
-// Chỉ tra cứu trên masothue.com, theo thứ tự và bằng form công khai của trang.
-const HOME = 'https://masothue.com/';
-const HOSTS = ['masothue.com', 'www.masothue.com'];
-const URLS = HOSTS.map(host => `https://${host}/*`);
+// One visible browser tab per lookup queue. Only read corporate data on masothue.com.
+importScripts('source-rules.js');
 const LOOKUP_MS = 30_000;
-const POLL_MS = 500;
 const PACE_MS = 5000;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-class Blocked extends Error {}
 const signals = new Map();
-chrome.webRequest.onCompleted.addListener(({ tabId, statusCode, type }) => {
-  if (type === 'main_frame' && [403, 429, 503].includes(statusCode)) signals.set(tabId, statusCode);
-}, { urls: URLS });
-chrome.webRequest.onBeforeRequest.addListener(({ tabId, type }) => {
-  if (type === 'main_frame') signals.delete(tabId);
-}, { urls: URLS });
+const urls = ['https://coccoc.com/search*', 'https://www.coccoc.com/search*', 'https://masothue.com/*', 'https://www.masothue.com/*'];
+chrome.webRequest.onCompleted.addListener(({ tabId, statusCode }) => {
+  signals.set(tabId, statusCode);
+}, { urls, types: ['main_frame'] });
+chrome.webRequest.onBeforeRequest.addListener(({ tabId }) => signals.delete(tabId), { urls, types: ['main_frame'] });
+chrome.tabs.onRemoved.addListener(id => signals.delete(id));
 
 let tabId = null;
 let chain = Promise.resolve();
 let lastDone = 0;
 
-function sourceUrl(raw) {
-  try {
-    const url = new URL(raw);
-    return url.protocol === 'https:' && HOSTS.includes(url.hostname) &&
-      !url.port && !url.username && !url.password ? url : null;
-  } catch { return null; }
-}
-
-function profileUrl(raw, taxCode) {
-  const url = sourceUrl(raw);
-  return url && new RegExp(`^/${taxCode}-[a-z0-9-]+/?$`, 'i').test(url.pathname);
-}
-
-async function ensureTab(deadline) {
+async function openSearch(code, deadline) {
+  const url = new URL('https://coccoc.com/search');
+  url.searchParams.set('query', mstSources.query(code));
   if (tabId == null) tabId = (await chrome.storage.session.get('tabId')).tabId ?? null;
+  let tab;
   if (tabId != null) {
-    try {
-      const tab = await chrome.tabs.get(tabId);
-      if (sourceUrl(tab.pendingUrl || tab.url)) return false;
-    } catch { /* Tab đã đóng. */ }
+    try { tab = await chrome.tabs.get(tabId); } catch { /* Previous tab was closed. */ }
   }
-  if (Date.now() >= deadline) throw new Error('Lượt tra đã hết hạn 30 giây.');
-  tabId = (await chrome.tabs.create({ url: HOME, active: false })).id;
-  await chrome.storage.session.set({ tabId });
-  return true;
-}
-
-async function revealTab() {
-  try {
-    const tab = await chrome.tabs.update(tabId, { active: true });
-    await chrome.windows.update(tab.windowId, { focused: true });
-  } catch { /* Tab có thể đã bị đóng. */ }
-}
-
-async function run(key, action, row) {
-  try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: [`${key}.js`] });
-    const [out] = await chrome.scripting.executeScript({
-      target: { tabId },
-      func: (k, a, r) => window[`__plh_${k}`][a](r),
-      args: [key, action, row],
-    });
-    return out?.result ?? null;
-  } catch { return null; }
+  if (Date.now() >= deadline) throw new Error('Đã hết thời gian chờ 30 giây.');
+  const previous = tab?.pendingUrl || tab?.url;
+  if (mstSources.isSearch(previous) || mstSources.isRegistry(previous)) {
+    await chrome.tabs.update(tabId, { url: url.href, active: true });
+  } else {
+    tabId = (await chrome.tabs.create({ url: url.href, active: true })).id;
+    await chrome.storage.session.set({ tabId });
+  }
 }
 
 const norm = value => String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -73,106 +40,57 @@ const sameName = (a, b) => {
   return Boolean(left && right && (left.includes(right) || right.includes(left)));
 };
 
-async function waitForResult(taxCode, name, deadline) {
-  let submitted = false;
-  let filled = false;
-  let resultUrl = '';
-  let sameReads = 0;
-  let previous = '';
+
+async function lookup(code, name, deadline) {
+  if (!mstSources.taxPattern.test(code)) return { status: 'error', message: 'MST không hợp lệ.' };
+  await openSearch(code, deadline);
+  let searched = false;
+  let followed = false;
+  let profileSeen = false;
   let verifying = false;
-  let formRetried = false;
-  const nextPoll = () => sleep(Math.max(0, Math.min(POLL_MS, deadline - Date.now())));
-
+  let previous = '';
+  let reads = 0;
   while (Date.now() < deadline) {
-    const tab = await chrome.tabs.get(tabId);
-    if (tab.pendingUrl || !tab.url) {
-      await nextPoll();
-      continue;
-    }
-    const url = sourceUrl(tab.url);
-    if (!url) throw new Blocked('Tab đã rời khỏi masothue.com.');
-
-    const http = signals.get(tabId);
-    const state = await run('registry', 'pageState', {});
+    let page;
+    try {
+      page = await chrome.tabs.sendMessage(tabId, { kind: 'mst-inspect', code }, { frameId: 0 });
+    } catch { /* Receiver becomes available when the top-level document commits. */ }
     if (Date.now() >= deadline) break;
-    if (http === 429 || state === 'blocked') {
-      throw new Blocked(http ? `masothue.com từ chối truy cập (HTTP ${http}).` : 'masothue.com đã chặn truy cập.');
+    const http = signals.get(tabId);
+    if (http === 429 || page?.state === 'blocked' || (page && [403, 503].includes(http) && page.state !== 'verification')) {
+      return { status: 'blocked', message: 'Trang tra cứu đã từ chối truy cập. Đã dừng lượt tra.' };
     }
-    if (state === 'verification') {
-      if (!verifying) await revealTab();
-      verifying = true;
-      signals.delete(tabId);
-      sameReads = 0;
-      await nextPoll();
-      continue;
-    }
-
-    if (state !== 'ready') {
-      await nextPoll();
-      continue;
-    }
-    if (http && tab.status === 'complete') throw new Blocked(`masothue.com từ chối truy cập (HTTP ${http}).`);
-    if (verifying) {
-      verifying = false;
-      if (submitted && !formRetried && url.pathname === '/') {
-        formRetried = true;
-        submitted = false;
-      }
-    }
-
-    if (profileUrl(url.href, taxCode)) {
-      const profile = await run('mst', 'profile', { taxCode });
-      if (profile?.taxCode === taxCode && profileUrl(profile.sourceURL, taxCode)) {
-        const { checkedAt, ...data } = profile;
-        const stamp = JSON.stringify(data);
-        sameReads = stamp === previous ? sameReads + 1 : 1;
-        previous = stamp;
-        if (sameReads >= 4) {
-          return sameName(name, profile.name) ? { ...profile, status: 'matched', message: 'Khớp MST' } : null;
+    if (page) {
+      verifying = page.state === 'verification';
+      if (page.state === 'ready' && mstSources.isRequestedSearch(page.href, code)) {
+        searched = true;
+        const link = mstSources.profileURL(page.link, code);
+        if (link && !followed) {
+          followed = true;
+          await chrome.tabs.update(tabId, { url: link });
+        } else if (!followed && page.empty) {
+          return { status: 'not_found', message: 'Cốc Cốc không tìm thấy kết quả cho MST này.' };
         }
-      } else {
-        sameReads = 0;
-      }
-    } else if (/^\/\d{10,12}(?:-\d{3})?-[a-z0-9-]+\/?$/i.test(url.pathname)) {
-      return null;   // Nguồn mở thẳng hồ sơ khác MST.
-    } else if (!submitted) {
-      const result = await run('registry', 'search', { taxCode, deadline });
-      filled ||= Boolean(result?.filled || result?.submitted);
-      submitted = Boolean(result?.submitted);
-    } else if (/^\/Search\/?$/i.test(url.pathname) && resultUrl !== url.href) {
-      const options = await run('registry', 'candidates', {});
-      const profile = options?.urls.find(candidate => profileUrl(candidate, taxCode));
-      if (!profile && options?.empty) return null;
-      if (profile && Date.now() < deadline) {
-        resultUrl = url.href;
-        await chrome.tabs.update(tabId, { url: profile });
+      } else if (page.state === 'ready' && mstSources.profileURL(page.href, code) && (searched || followed)) {
+        profileSeen = true;
+        const p = page.profile;
+        if (p?.taxCode === code && mstSources.profileURL(p.sourceURL, code)) {
+          const { checkedAt, ...fields } = p;
+          const stamp = JSON.stringify(fields);
+          reads = previous === stamp ? reads + 1 : 1;
+          previous = stamp;
+          if (reads >= 3) return sameName(name, p.name)
+            ? { ...p, status: 'matched', message: 'Khớp MST' }
+            : { status: 'not_found', message: 'Tên doanh nghiệp trong hồ sơ masothue.com chưa khớp CRM.' };
+        } else { reads = 0; }
       }
     }
-    await nextPoll();
+    await sleep(Math.max(0, Math.min(500, deadline - Date.now())));
   }
-
-  if (verifying) throw new Blocked('Đã hết thời gian chờ xác minh (30 giây). Hãy xác minh trên tab Mã Số Thuế rồi tra lại.');
-  if (!filled) throw new Error('Không tìm thấy ô nhập MST trên masothue.com trong 30 giây.');
-  if (!submitted) throw new Error('Đã điền MST nhưng nút tìm kiếm vẫn chưa sẵn sàng sau 30 giây.');
-  throw new Error('Quá 30 giây chưa đọc được kết quả từ masothue.com.');
-}
-
-async function lookup(taxCode, name, deadline) {
-  if (!/^(?:\d{10}(?:-\d{3})?|\d{12})$/.test(taxCode)) return { status: 'error', message: 'MST không hợp lệ.' };
-  try {
-    const created = await ensureTab(deadline);
-    if (!created && Date.now() < deadline) await chrome.tabs.update(tabId, { url: HOME });
-    // Chờ trình duyệt bắt đầu điều hướng trước khi đọc trang cũ.
-    await sleep(POLL_MS);
-    return await waitForResult(taxCode, name, deadline)
-      ?? { status: 'not_found', taxCode, message: 'Hồ sơ trên masothue.com không khớp MST hoặc tên doanh nghiệp.' };
-  } catch (error) {
-    if (error instanceof Blocked) {
-      await revealTab();
-      return { status: 'blocked', message: error.message };
-    }
-    return { status: 'error', message: error.message };
-  }
+  if (verifying) return { status: 'blocked', message: 'Đã hết 30 giây chờ xác minh. Hãy hoàn tất xác minh trong tab tra cứu rồi thử lại.' };
+  if (!searched) return { status: 'error', message: 'CRM chưa đọc được trang tìm kiếm Cốc Cốc trong 30 giây. Kiểm tra quyền truy cập coccoc.com của tiện ích.' };
+  if (!followed && !profileSeen) return { status: 'error', message: 'Sau 30 giây chưa thấy liên kết hồ sơ masothue.com đúng MST trong kết quả Cốc Cốc.' };
+  return { status: 'error', message: 'Đã mở kết quả nhưng chưa đọc được hồ sơ đúng MST trong 30 giây. Kiểm tra tab masothue.com và quyền truy cập trang của tiện ích.' };
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, send) => {
