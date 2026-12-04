@@ -4,13 +4,13 @@ export interface ExtResult {
   representative?: string; address?: string; operatingStatus?: string; phone?: string; sourceURL?: string;
 }
 
-let ready = false;
+export const MST_PACKAGE = "/downloads/Craftbyte-tra-cuu-MST-1.1.3.zip";
+export interface LookupExtension { version: string; extensionId: string }
 const pending = new Map<string, (r: unknown) => void>();
 
 if (typeof window !== "undefined") {
   window.addEventListener("message", (e) => {
-    if (e.source !== window || e.data?.channel !== "bankrm-ext") return;
-    if (e.data.type === "ready") ready = true;
+    if (e.source !== window || e.origin !== window.location.origin || e.data?.channel !== "bankrm-ext") return;
     if (e.data.type === "response") {
       const f = pending.get(e.data.id);
       if (f) { pending.delete(e.data.id); f(e.data.result); }
@@ -27,19 +27,18 @@ function call<T>(action: string, extra: Record<string, unknown>, timeoutMs: numb
   });
 }
 
-export async function extensionAvailable(): Promise<boolean> {
-  if (ready) return true;
-  const r = await call<{ ok: boolean }>("ping", {}, 1500);
-  ready = !!r?.ok;
-  return ready;
+export async function connectLookup(): Promise<LookupExtension> {
+  const ext = await call<LookupExtension>("mst-connect", {}, 1500);
+  if (ext?.extensionId && ext.version) return ext;
+  const old = await call<{ version?: string }>("ping", {}, 1000);
+  throw new Error(old?.version
+    ? `CRM nhận được tiện ích phiên bản ${old.version}. Hãy cập nhật lên 1.1.3 và tải lại tab CRM.`
+    : "CRM chưa kết nối được tiện ích. Kiểm tra tiện ích đã bật và có quyền chạy trên trang CRM, sau đó tải lại tab.");
 }
 
 const LOOKUP_TIMEOUT_MS = 30_000;
 
-export function extLookup(taxCode: string, name: string) {
+export function extLookup(ext: LookupExtension, taxCode: string, name: string) {
   const deadline = Date.now() + LOOKUP_TIMEOUT_MS;
-  return call<ExtResult>("lookup", { taxCode, name, deadline }, LOOKUP_TIMEOUT_MS);
+  return call<ExtResult>("mst-lookup", { extensionId: ext.extensionId, taxCode, name, deadline }, LOOKUP_TIMEOUT_MS);
 }
-
-export const NO_EXTENSION_MSG =
-  "Chưa thấy tiện ích “BankRM CRM – Tra cứu MST”. Hãy cài tiện ích vào Cốc Cốc (hướng dẫn trong thư mục extension/coccoc-mst) và mở CRM bằng Cốc Cốc.";

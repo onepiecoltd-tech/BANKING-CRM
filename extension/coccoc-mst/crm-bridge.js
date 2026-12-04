@@ -8,9 +8,14 @@
   window.addEventListener('message', async event => {
     if (event.source !== window || event.origin !== location.origin || event.data?.channel !== 'bankrm-crm') return;
     const { id, action, taxCode, name, deadline } = event.data;
-    if (!['ping', 'lookup'].includes(action)) return;
+    if (action === 'mst-connect') {
+      post({ type: 'response', id, result: { version, extensionId: chrome.runtime.id } });
+      return;
+    }
+    if (action === 'mst-lookup' && event.data.extensionId !== chrome.runtime.id) return;
+    if (!['ping', 'lookup', 'mst-lookup'].includes(action)) return;
     try {
-      const result = await chrome.runtime.sendMessage({ kind: 'bankrm', action, taxCode, name, deadline });
+      const result = await chrome.runtime.sendMessage({ kind: 'bankrm', action: action === 'mst-lookup' ? 'lookup' : action, taxCode, name, deadline });
       post({ type: 'response', id, result });
     } catch (error) {
       post({ type: 'response', id, result: { status: 'error', message: `Tiện ích lỗi: ${error.message || error}` } });

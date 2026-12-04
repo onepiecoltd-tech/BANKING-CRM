@@ -30,7 +30,7 @@
     if (!new RegExp(`^/${taxCode}-[a-z0-9-]+/?$`, 'i').test(location.pathname)) return null;
     const tables = [...document.querySelectorAll('table')];
     const table = tables.find(candidate => clean(field(candidate, ['Mã số thuế'])?.innerText) === taxCode);
-    if (!table || document.readyState !== 'complete') return { pending: true };
+    if (!table || !table.rows.length) return { pending: true };
     const name = clean(table.querySelector('thead')?.innerText || document.querySelector('h1')?.innerText).replace(new RegExp(`^${taxCode}\\s*[-–:]\\s*`), '');
     if (!name) return { pending: true };
     const representativeCell = field(table, ['Người đại diện', 'Người đại diện pháp luật', 'Đại diện pháp luật']);
