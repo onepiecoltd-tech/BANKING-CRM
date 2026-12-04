@@ -1,0 +1,15 @@
+[Unit]
+Description=Update Craftbyte CRM from GitHub main
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/craftbyte-crm-update
+EnvironmentFile=-/etc/default/craftbyte-crm-update
+StateDirectory=craftbyte-crm-update
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=45min
+Nice=10

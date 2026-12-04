@@ -1,0 +1,11 @@
+[Unit]
+Description=Check GitHub for Craftbyte CRM updates
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=15s
+Unit=craftbyte-crm-update.service
+
+[Install]
+WantedBy=timers.target

@@ -127,6 +127,24 @@ docker compose up -d --build
 
 Nếu bản cập nhật có đổi `docker-compose.yml`, so sánh với bản mới rồi chép phần thay đổi sang.
 
+### Tự cập nhật CRM từ GitHub
+
+Trên VPS GDATA, ứng dụng hiện hữu nằm tại `/root/app/crm-deploy`. Từ thư mục mã nguồn chứa `deploy/`, cài bộ cập nhật một lần bằng tài khoản quản trị máy chủ.
+
+```bash
+install -m 0755 deploy/update-crm /usr/local/sbin/craftbyte-crm-update
+install -m 0644 deploy/craftbyte-crm-update.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now craftbyte-crm-update.timer
+systemctl start craftbyte-crm-update.service
+systemctl list-timers craftbyte-crm-update.timer
+journalctl -u craftbyte-crm-update.service -n 30 --no-pager
+```
+
+VPS kiểm tra nhánh `main` sau mỗi 5 phút. Khi có commit mới, dịch vụ build API và web từ mã nguồn của commit, sao lưu SQLite, cập nhật hai container rồi kiểm tra API và trang chủ qua cổng 1111. File `/var/lib/craftbyte-crm-update/deployed` chứa SHA đã chạy thành công. Khi kiểm tra thất bại, dịch vụ đưa hai image về bản trước. Việc khôi phục dữ liệu sau thay đổi schema cần được đánh giá riêng.
+
+Dịch vụ sử dụng cấu hình Compose, biến môi trường và volume của ứng dụng đang chạy trên VPS. Khi cập nhật cấu hình hạ tầng, đối chiếu Compose trong Git với cấu hình của VPS. Nếu dùng thư mục triển khai khác, đặt `CRM_LIVE_DIR` trong `/etc/default/craftbyte-crm-update`. Với kho riêng, đặt `CRM_GIT_URL` thành URL SSH của kho và cấp quyền đọc bằng deploy key trên VPS. Tạm dừng lịch bằng `systemctl disable --now craftbyte-crm-update.timer`.
+
 ## 10. Xử lý sự cố
 
 | Triệu chứng | Cách xử lý |
