@@ -55,7 +55,7 @@ function retailNav(): NavItem[] {
     { to: "/campaign", label: t("Chiến dịch Cá nhân", "Retail campaigns"), icon: Rocket },
     { to: "/conversations", label: t("Conversation Console"), icon: MessagesSquare },
     { to: "/reasoning", label: t("Reasoning & Trace"), icon: Network },
-    { to: "/analytics", label: t("Analytics"), icon: BarChart3 },
+    { to: "/analytics", label: t("Phân tích khách hàng cá nhân", "Retail analytics"), icon: BarChart3 },
     {
       to: "/retail/assign",
       label: t("Phân công khách cá nhân", "Assign retail customers"),
@@ -88,7 +88,7 @@ function corpNav(): NavItem[] {
       icon: MessagesSquare,
     },
     { to: "/corp/reasoning", label: t("Lập luận & truy vết", "Reasoning & trace"), icon: Network },
-    { to: "/corp/analytics", label: t("Phân tích số liệu", "Analytics"), icon: BarChart3 },
+    { to: "/corp/analytics", label: t("Phân tích khách hàng doanh nghiệp", "Corporate analytics"), icon: BarChart3 },
     { to: "/corp/import", label: t("Import dữ liệu", "Data import"), icon: FileUp },
     {
       to: "/corp/assign",
@@ -145,7 +145,7 @@ export function AppLayout() {
     khdn: corpNav().map((i) => i.to),
     credit: ["/corp/pipeline", "/corp/customers", "/corp/reasoning"],
     dvkh: ["/conversations", "/corp/conversations", "/customers"],
-    finance: ["/analytics", "/corp/analytics"],
+    finance: [],
     hr: [],
     mkt: ["/campaign", "/corp/campaigns", "/corp/outreach"],
     tech: [],
