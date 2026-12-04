@@ -150,3 +150,18 @@ Nếu bản cập nhật có đổi `docker-compose.yml`, so sánh với bản m
 - OCR đám mây (gửi nội dung file lên Google) mặc định **tắt**; chỉ bật nếu chính sách cho phép.
 - Chưa có HTTPS thì chỉ cho phép IP tin cậy vào cổng 1111 (mục 6).
 - Dùng SSH key và tắt đăng nhập SSH bằng mật khẩu trên VPS.
+
+## Kênh liên lạc của CRM
+
+Trong **Quản trị & cài đặt → Kênh liên lạc**, CRM hiển thị trạng thái cấu hình và hàng chờ ghép hồ sơ dành cho quản lý. Các biến dưới đây thuộc file môi trường của API trên VPS. Sau khi cập nhật, chạy `docker compose up -d api` từ thư mục Compose đang phục vụ CRM.
+
+| Kênh | Cấu hình trên VPS | Phạm vi |
+| --- | --- | --- |
+| Telegram nội bộ | `CRM_TELEGRAM_BOT` (tên bot), `CRM_TELEGRAM_TOKEN` | Dành riêng một bot dùng chế độ getUpdates. Từng nhân viên đăng nhập CRM, lấy liên kết một lần và nhấn Start trong chat riêng. Bot gửi số việc đến hạn và quá hạn trong khung 8h theo giờ Việt Nam. |
+| Gmail | `CRM_GMAIL_ACCOUNT`, `CRM_GMAIL_CLIENT_ID`, `CRM_GMAIL_CLIENT_SECRET`, `CRM_GMAIL_REFRESH_TOKEN`, `CRM_GMAIL_FOLDER` | Cấp OAuth cho đúng hộp thư giao dịch với Gmail API và quyền gmail.readonly, gmail.send, truy cập offline. Tạo nhãn riêng **Craftbyte CRM**, đặt ID nhãn vào FOLDER và áp nhãn cho thư đến muốn nhập. |
+| Outlook | `CRM_OUTLOOK_ACCOUNT`, `CRM_OUTLOOK_CLIENT_ID`, `CRM_OUTLOOK_CLIENT_SECRET`, `CRM_OUTLOOK_REFRESH_TOKEN`, `CRM_OUTLOOK_FOLDER` | Dùng OAuth ủy quyền của chính hộp thư với Microsoft Graph và các quyền User.Read, Mail.Read, Mail.Send, offline_access. Tạo thư mục **Craftbyte CRM**, đặt ID thư mục vào FOLDER và chuyển các thư cần nhập vào đó. |
+| Zalo OA | `CRM_ZALO_OA_ID`, `CRM_ZALO_APP_ID`, `CRM_ZALO_OA_SECRET`, `CRM_ZALO_APP_SECRET`, `CRM_ZALO_REFRESH_TOKEN` | Cấp quyền ứng dụng OA. Đăng ký sự kiện user_send_text tới `https://crm.craftbyte.asia/api/channels/zalo/events`. Quản lý đối chiếu UID ở hàng chờ trước khi sử dụng tính năng trả lời bằng tin tư vấn. |
+
+Gmail và Outlook đọc thư trong nhãn hoặc thư mục chuyên dụng theo chu kỳ hai phút. Khi thư đến khớp đúng một địa chỉ liên hệ, CRM ghép tin vào hồ sơ doanh nghiệp. Thư chưa xác định được khách và UID Zalo mới đi vào hàng chờ của quản lý. Email gửi từ một chiến dịch có mã đối chiếu ở cuối tiêu đề để ghi nhận phản hồi đúng chiến dịch.
+
+Dùng hộp thư, OA và bot thử nghiệm với người nhận nội bộ để nghiệm thu trước khi dùng cho khách hàng. Trong hội thoại, **Ghi nhận thủ công** lưu lịch sử. **Gửi đến khách qua…** gửi tin thực. Trạng thái *Kênh đã tiếp nhận* xác nhận phản hồi của nhà cung cấp. Với trạng thái *Chưa xác định kết quả gửi*, kiểm tra thư đã gửi hoặc nhật ký nhà cung cấp trước khi tạo tin mới. Token làm mới được lưu trong thư mục riêng của API tại `/data/channel-state`. Bảo quản các thông tin này trong hệ thống quản trị bí mật của đơn vị.

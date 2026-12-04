@@ -1,3 +1,4 @@
+import { ChannelComposer } from "./ChannelComposer";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -15,7 +16,7 @@ const INTENTS: [string, string][] = [
   ["rate", "Lo ngại giá / phí"], ["competitor", "Đang dùng ngân hàng khác"], ["noneed", "Chưa có nhu cầu"], ["ack", "Xác nhận / cảm ơn"], ["other", "Khác"],
 ];
 
-export function CorpConversationsPage({ customerId }: { customerId?: string }) {
+export function CorpConversationsPage({ customerId, campaign }: { customerId?: string; campaign?:number }) {
   const nav = useNavigate();
   const { data: meta } = useMeta();
   const [status, setStatus] = useState("");
@@ -88,7 +89,7 @@ export function CorpConversationsPage({ customerId }: { customerId?: string }) {
           </div>
         </div>
 
-        {customerId ? <Thread_ id={customerId} /> : (
+        {customerId ? <Thread_ key={customerId} id={customerId} campaign={campaign} /> : (
           <div className="glass rounded-xl shadow-card p-10 text-center text-sm text-muted-foreground"><MessageSquare className="w-8 h-8 mx-auto mb-2 text-primary/60" />{t("Chọn một khách hàng bên trái để xem hội thoại.", "Pick a customer on the left to see the conversation.")}</div>
         )}
       </div>
@@ -96,10 +97,10 @@ export function CorpConversationsPage({ customerId }: { customerId?: string }) {
   );
 }
 
-function Thread_({ id }: { id: string }) {
+function Thread_({ id, campaign }: { id: string; campaign?:number }) {
   const qc = useQueryClient();
   const { isAdmin } = useAuth();
-  const { data, isLoading, error } = useQuery({ queryKey: ["corp", "conversation", id], queryFn: () => corpX.conversation(id) });
+  const { data, isLoading, error } = useQuery({ queryKey: ["corp", "conversation", id], queryFn: () => corpX.conversation(id), refetchInterval: 60000 });
   const [dir, setDir] = useState<"in" | "out">("in");
   const [channel, setChannel] = useState("zalo");
   const [text, setText] = useState("");
@@ -153,7 +154,7 @@ function Thread_({ id }: { id: string }) {
               {m.subject && <div className="text-[11px] font-medium mb-0.5">{m.subject}</div>}
               <div className="whitespace-pre-wrap leading-relaxed">{m.body}</div>
               <div className="text-[10px] text-muted-foreground mt-1 flex items-center gap-1.5 flex-wrap">
-                <span>{CHANNEL_LABEL(m.channel)}</span><span>· {fmtDateTime(m.created_at)}</span>
+                <span>{m.origin ?? t("Ghi nhận thủ công", "Manual entry")} · {CHANNEL_LABEL(m.channel)}</span><span>· {fmtDateTime(m.created_at)}</span>
                 {m.direction === "out" && m.created_by && <span>· {m.created_by}</span>}
                 {m.intent_label && <Pill tone="warning">{m.intent_label}</Pill>}
               </div>
@@ -183,6 +184,7 @@ function Thread_({ id }: { id: string }) {
         </div>
       )}
 
+      <ChannelComposer key={id} cid={id} email={c.contact_email} blocked={data.opted_out} campaign={campaign}/>
       <div className="px-4 py-3 border-t border-border">
         {effects.length > 0 && <div className="mb-2 text-xs text-success bg-success/10 rounded-lg px-3 py-1.5 flex gap-2"><Check className="w-3.5 h-3.5 mt-0.5 shrink-0" /><div>{effects.join(" · ")}</div></div>}
         <div className="flex items-center gap-2 mb-2 flex-wrap">
@@ -195,7 +197,7 @@ function Thread_({ id }: { id: string }) {
         </div>
         <div className="flex gap-2 items-end">
           <textarea className={`${inputCls} flex-1 min-h-[72px] text-sm`} value={text} onChange={(e) => setText(e.target.value)} placeholder={dir === "in" ? t("Nội dung khách phản hồi…", "Customer's reply…") : t("Nội dung bạn đã gửi…", "Message you sent…")} />
-          <Btn kind="primary" disabled={!text.trim() || add.isPending} onClick={() => add.mutate()}><Send className="w-3.5 h-3.5" /> {t("Ghi nhận", "Log")}</Btn>
+          <Btn kind="primary" disabled={!text.trim() || add.isPending} onClick={() => add.mutate()}><Send className="w-3.5 h-3.5" /> {t("Ghi nhận thủ công", "Log manually")}</Btn>
         </div>
         <div className="mt-1"><ErrBox error={add.error ?? suggest.error ?? optout.error} /></div>
       </div>

@@ -252,10 +252,12 @@ def conversation(cid: str, user=Depends(current_user)):
         opps = [{"id": o.id, "product": o.product, "product_name": PRODUCTS[o.product]["vi"], "stage": o.stage} for o in db.query(CorpOpportunity).filter_by(customer_id=cid)]
         opted = db.query(CorpOptOut).filter_by(customer_id=cid).first()
         mt = scoring.metrics(c, ms)
+        from src.channels.inbox import Delivery
+        origin = {d.message_id:d.provider for d in db.query(Delivery.message_id,Delivery.provider).filter_by(customer_id=cid) if d.message_id}
         return {"customer": {k: c[k] for k in ("customer_id", "name", "name_zh", "segment", "ownership", "industry", "province", "contact_name",
                                                "contact_title", "contact_phone", "contact_email", "preferred_language", "rm_name", "debt_group")},
                 "status": th["status"] if th else "WAITING", "status_label": STATUS_LABEL[th["status"]] if th else STATUS_LABEL["WAITING"],
-                "messages": [_msg(m) for m in msgs], "suggestion": _suggest_for(db, user, cid, msgs), "opportunities": opps,
+                "messages": [dict(_msg(m),origin=origin.get(m.id)) for m in msgs], "suggestion": _suggest_for(db, user, cid, msgs), "opportunities": opps,
                 "opted_out": bool(opted), "opt_reason": opted.reason if opted else None,
                 "product_options": [{"code": k, "vi": v["vi"]} for k, v in PRODUCTS.items()]}
     finally:

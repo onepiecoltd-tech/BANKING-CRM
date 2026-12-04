@@ -10,4 +10,8 @@ from .assign import router as assign_router
 from .cleanup import router as cleanup_router
 from .lookup import router as lookup_router
 
-ALL = [crud_router, settings_router, outreach_router, conv_router, reasoning_router, analytics_router, import_router, assign_router, cleanup_router, lookup_router]
+from .results import router as results_router
+
+from .precheck import router as precheck_router
+
+ALL = [precheck_router, results_router, crud_router, settings_router, outreach_router, conv_router, reasoning_router, analytics_router, import_router, assign_router, cleanup_router, lookup_router]

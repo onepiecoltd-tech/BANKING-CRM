@@ -61,6 +61,9 @@ app.add_middleware(
 )
 
 app.middleware("http")(auth_middleware)   # mọi /api/* (trừ health/auth) đều yêu cầu đăng nhập
+from src.channels import inbox, telegram, scheduler as channel_scheduler
+app.include_router(inbox.router)
+app.include_router(telegram.router)
 app.include_router(accounts_router)
 app.include_router(branch_router)
 app.include_router(goals_router)
@@ -100,6 +103,7 @@ def startup():
         start_scheduler()
     except Exception as _e:  # noqa: BLE001
         print('backup scheduler skipped:', _e)
+    channel_scheduler.start()
     _agent_graph = build_rm_agent_graph()
 
 

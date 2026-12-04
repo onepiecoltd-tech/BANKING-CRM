@@ -13,6 +13,7 @@ from .models import (CorpMonthly, CorpCustomer, CorpMessage, CorpInteraction, Co
 from .catalog import PRODUCTS, STAGE_PROB
 from .access import get_settings, rm_filter, get_customer_or_403, is_admin
 from . import scoring, messages
+from .results import Outcome, FollowUp, participating, group_results
 from .router import _items, _summary, _get_one
 
 router = APIRouter(prefix="/api/corp", tags=["corporate-outreach"])
@@ -32,6 +33,7 @@ class AudienceIn(BaseModel):
     province: Optional[str] = None
     tier: Optional[str] = None
     rm: Optional[str] = None
+    has_contact: bool = False
     min_score: int = 60
     limit: int = 300
 
@@ -80,6 +82,7 @@ def build_audience(db, user, a: AudienceIn):
     eligible, suppressed = [], []
     for it in items:
         c, an = it["c"], it["a"]
+        if a.has_contact and not (c.get("contact_name") or "").strip(): continue
         if a.segment and c["segment"] != a.segment: continue
         if a.ownership and c["ownership"] != a.ownership: continue
         if a.country and c["investor_country"] != a.country: continue
@@ -192,7 +195,8 @@ def log_sent(db, user, items: list[SentItem], create_opportunity=True) -> dict:
                                outcome="Đã gửi"))
         c.last_contact_date = date.today()
         if it.target_id:
-            t = db.query(CorpCampaignTarget).filter_by(id=it.target_id).first()
+            t = db.query(CorpCampaignTarget).filter_by(id=it.target_id,customer_id=it.customer_id,campaign_id=it.campaign_id).first()
+            if not t: raise HTTPException(422,"Mục tiêu không khớp với hồ sơ và chiến dịch")
             if t and t.status == "Chưa liên hệ":
                 t.status = "Đã liên hệ"
             if t:
@@ -228,8 +232,9 @@ def _camp_scope(q, user):
     return q if is_admin(user) else q.filter(CorpCampaign.owner == user.username)
 
 
-def _camp_row(db, cp: CorpCampaign):
-    ts = db.query(CorpCampaignTarget).filter_by(campaign_id=cp.id).all()
+def _camp_row(db, cp: CorpCampaign, user):
+    ts = (rm_filter(db.query(CorpCampaignTarget).join(CorpCustomer, CorpCustomer.customer_id == CorpCampaignTarget.customer_id), user)
+          .filter(CorpCampaignTarget.campaign_id == cp.id).all())
     counts = {s: 0 for s in TARGET_STATUS}
     for t in ts:
         counts[t.status] = counts.get(t.status, 0) + 1
@@ -248,8 +253,8 @@ def _camp_row(db, cp: CorpCampaign):
 def list_campaigns(user=Depends(current_user)):
     db = SessionLocal()
     try:
-        rows = _camp_scope(db.query(CorpCampaign), user).order_by(CorpCampaign.id.desc()).all()
-        return {"items": [_camp_row(db, cp) for cp in rows]}
+        rows = participating(db.query(CorpCampaign), db, user).order_by(CorpCampaign.id.desc()).all()
+        return {"items": [_camp_row(db, cp, user) for cp in rows]}
     finally:
         db.close()
 
@@ -267,6 +272,7 @@ class CampaignIn(BaseModel):
     province: Optional[str] = None
     tier: Optional[str] = None
     rm: Optional[str] = None
+    has_contact: bool = False
     min_score: int = 60
     customer_ids: Optional[list[str]] = None     # nếu có: chỉ lấy tập con của tệp đủ điều kiện
 
@@ -284,12 +290,14 @@ def create_campaign(body: CampaignIn, request: Request, user=Depends(current_use
             chosen = [s for s in chosen if s["customer_id"] in keep]
         if not chosen:
             raise HTTPException(400, "Không có khách hàng đủ điều kiện trong tệp đã chọn")
-        filters = {k: v for k, v in body.model_dump().items() if k in ("segment", "ownership", "country", "industry", "province", "tier", "rm", "min_score") and v}
+        filters = {k: v for k, v in body.model_dump().items() if k in ("segment", "ownership", "country", "industry", "province", "tier", "rm", "min_score", "has_contact") and v}
         cp = CorpCampaign(name=body.name.strip()[:120], product=body.product, channel=body.channel, language=body.language,
                           framework=body.framework, filters=filters, owner=user.username, owner_rm=user.rm_name)
         db.add(cp); db.flush()
-        ds = make_drafts(db, user, DraftsIn(product=body.product, channel=body.channel, language=body.language,
-                                            framework=body.framework, customer_ids=[s["customer_id"] for s in chosen]))
+        ds = []
+        for offset in range(0, len(chosen), 200):
+            ds.extend(make_drafts(db, user, DraftsIn(product=body.product, channel=body.channel, language=body.language,
+                      framework=body.framework, customer_ids=[s["customer_id"] for s in chosen[offset:offset + 200]])))
         by = {d["customer_id"]: d for d in ds}
         for s in chosen:
             d = by[s["customer_id"]]
@@ -305,9 +313,10 @@ def create_campaign(body: CampaignIn, request: Request, user=Depends(current_use
 def campaign_detail(cid: int, user=Depends(current_user)):
     db = SessionLocal()
     try:
-        cp = _camp_scope(db.query(CorpCampaign), user).filter_by(id=cid).first()
+        cp = participating(db.query(CorpCampaign), db, user).filter_by(id=cid).first()
         if not cp:
             raise HTTPException(404, "Không tìm thấy chiến dịch")
+        outcomes, plans = group_results(db, cid)
         custs = {c.customer_id: c for c in rm_filter(db.query(CorpCustomer), user)}
         rows = []
         for t in db.query(CorpCampaignTarget).filter_by(campaign_id=cid).order_by(CorpCampaignTarget.id):
@@ -316,8 +325,9 @@ def campaign_detail(cid: int, user=Depends(current_user)):
                 continue
             rows.append({"id": t.id, "customer_id": t.customer_id, "name": c.name, "contact_name": c.contact_name, "segment": c.segment,
                          "industry": c.industry, "rm_name": c.rm_name, "status": t.status, "language": t.language, "subject": t.subject,
-                         "body": t.body, "sent_at": t.sent_at.isoformat() if t.sent_at else None})
-        return {"campaign": _camp_row(db, cp), "targets": rows, "statuses": TARGET_STATUS}
+                         "outcomes": outcomes.get((t.id, t.customer_id), []), "followup": plans.get((t.id, t.customer_id)),
+                         "updated_at": t.updated_at, "body": t.body, "sent_at": t.sent_at.isoformat() if t.sent_at else None})
+        return {"campaign": _camp_row(db, cp, user), "targets": rows, "statuses": TARGET_STATUS, "can_manage": user.is_admin or cp.owner == user.username}
     finally:
         db.close()
 
@@ -332,7 +342,7 @@ def patch_target(cid: int, tid: int, body: TargetPatch, request: Request, user=D
         raise HTTPException(400, "Trạng thái không hợp lệ")
     db = SessionLocal()
     try:
-        cp = _camp_scope(db.query(CorpCampaign), user).filter_by(id=cid).first()
+        cp = participating(db.query(CorpCampaign), db, user).filter_by(id=cid).first()
         t = db.query(CorpCampaignTarget).filter_by(id=tid, campaign_id=cid).first()
         if not cp or not t:
             raise HTTPException(404, "Không tìm thấy mục tiêu chiến dịch")
@@ -362,7 +372,7 @@ def patch_target(cid: int, tid: int, body: TargetPatch, request: Request, user=D
 def target_sent(cid: int, tid: int, request: Request, user=Depends(current_user)):
     db = SessionLocal()
     try:
-        cp = _camp_scope(db.query(CorpCampaign), user).filter_by(id=cid).first()
+        cp = participating(db.query(CorpCampaign), db, user).filter_by(id=cid).first()
         t = db.query(CorpCampaignTarget).filter_by(id=tid, campaign_id=cid).first()
         if not cp or not t:
             raise HTTPException(404, "Không tìm thấy mục tiêu chiến dịch")
@@ -404,6 +414,8 @@ def delete_campaign(cid: int, request: Request, user=Depends(current_user)):
         cp = _camp_scope(db.query(CorpCampaign), user).filter_by(id=cid).first()
         if not cp:
             raise HTTPException(404, "Không tìm thấy chiến dịch")
+        db.query(Outcome).filter_by(campaign_id=cid).delete()
+        db.query(FollowUp).filter_by(campaign_id=cid).delete()
         db.query(CorpCampaignTarget).filter_by(campaign_id=cid).delete()
         db.delete(cp); db.commit()
         audit(user, "campaign.delete", "campaign", cid, cp.name, client_ip(request))

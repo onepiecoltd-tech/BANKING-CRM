@@ -1,5 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { milestones } from "../pages/corp/CampaignResults";
+import type { OutcomeKind } from "@/lib/corpApiExt";
 import { Plus, Target } from "lucide-react";
 import { raw } from "@/lib/corpApiExt";
 import { send, type Branch } from "@/lib/branch";
@@ -9,18 +12,28 @@ import { t, getLang } from "@/lib/i18n";
 import { Btn, ErrBox, Modal, Spinner, inputCls } from "../pages/corp/shared";
 
 type Kind = "KPI" | "OKR";
-type Metric = { name: string; unit: string; baseline: number; target: number; actual: number };
+type Metric = { source?: OutcomeKind | null; evidence?: {id:number; name:string|null; customer_id:string|null; occurred:string; reference:string|null}[]; name: string; unit: string; baseline: number; target: number; actual: number };
 type Goal = {
   id: number; version: number; kind: Kind; title: string; owner_id: number;
   department: string; start: string; due: string; metrics: Metric[];
 };
 type Workspace = Pick<Branch, "departments" | "owners"> & { goals: Goal[] };
-const newMetric = () => ({ name: "", unit: "", baseline: "0", target: "" });
+const newMetric = () => ({ source:"", name: "", unit: "", baseline: "0", target: "" });
 const progress = (m: Metric) => (m.actual - m.baseline) / (m.target - m.baseline);
 const locale = () => getLang() === "vi" ? "vi-VN" : "en-GB";
 const displayDate = (s: string) => new Date(s + "T12:00:00").toLocaleDateString(locale());
 const displayNumber = (n: number) => n.toLocaleString(locale(), { maximumFractionDigits: 8 });
 const field = inputCls + " w-full";
+function businessDays(from: string, to: string) {
+  const start = new Date(from + "T00:00:00Z");
+  const days = Math.max(0, 1 + Math.round((Date.parse(to + "T00:00:00Z") - start.getTime()) / 86400000));
+  let total = 5 * Math.floor(days / 7);
+  for (let i = 0; i < days % 7; i++) {
+    const day = (start.getUTCDay() + i) % 7;
+    if (day !== 0 && day !== 6) total++;
+  }
+  return total;
+}
 function status(goal: Goal, today: string) {
   if (goal.metrics.every((m) => progress(m) >= 1)) return "done";
   if (goal.due < today) return "late";
@@ -85,10 +98,12 @@ export function GoalsPage() {
                   <h2 className="mt-1 break-words font-semibold">{g.title}</h2>
                   <p className="text-sm text-muted-foreground">{dept && t(dept.name, dept.english)} · {data.owners.find((o) => o.id === g.owner_id)?.name} · {displayDate(g.start)} – {displayDate(g.due)}</p>
                 </div>
-                <Btn onClick={() => setEditing(g)}>{t("Cập nhật kết quả", "Update results")}</Btn>
+                {g.metrics.some(m => !m.source) && <Btn onClick={() => setEditing(g)}>{t("Cập nhật kết quả", "Update results")}</Btn>}
               </div>
               {g.metrics.map((m, i) => {
                 const pct = progress(m) * 100;
+                const left = Math.max(0, (m.target - m.actual) * Math.sign(m.target-m.baseline));
+                const days = businessDays(g.start > today ? g.start : today, g.due);
                 return (
                   <div className="border-t border-border pt-2 text-sm" key={i}>
                     <div className="flex flex-wrap justify-between gap-2"><strong>{m.name}</strong>
@@ -98,6 +113,10 @@ export function GoalsPage() {
                       <progress max={100} value={Math.max(0, Math.min(100, pct))} aria-label={m.name} className="h-2 w-24 accent-primary" />
                       {displayNumber(Math.trunc(pct * 10) / 10)}%
                     </div>
+                    <div className="mt-1 text-xs text-muted-foreground">{t("Còn thiếu","Remaining")} {displayNumber(left)} {m.unit}
+                      {days > 0 && left > 0 && <> · {t("Cần bình quân","Daily pace")} {displayNumber(Math.ceil(left/days*100)/100)} {m.unit}/{t("ngày làm việc (T2–T6)","weekday (Mon–Fri)")}</>}</div>
+                    {m.source && <details className="mt-2"><summary className="cursor-pointer text-primary">{t("Hồ sơ ghi nhận","Supporting records")} ({m.evidence?.length ?? 0}) · {t(...milestones[m.source])}</summary>
+                      {m.evidence?.map(e => <p key={e.id} className="py-1 text-xs">{e.occurred} · {e.customer_id ? <Link className="underline" to="/corp/customers" search={{open:e.customer_id}}>{e.name}</Link> : t("Đã chuyển danh mục","Reassigned record")} {e.reference}</p>)}</details>}
                   </div>
                 );
               })}
@@ -126,7 +145,7 @@ function AssignGoal({ data, close }: { data: Workspace; close: () => void }) {
     const title = String(form.get("title")).trim();
     const items = (kind === "KPI" ? metrics.slice(0, 1) : metrics).map((m) => ({
       name: kind === "KPI" ? title : m.name.trim(), unit: m.unit.trim(),
-      baseline: Number(m.baseline), target: Number(m.target),
+      source: m.source || null, baseline: m.source ? 0 : Number(m.baseline), target: Number(m.target),
     }));
     save.mutate({ title, kind, department: form.get("department"), owner_id: Number(form.get("owner")),
       start, due: form.get("due"), metrics: items });
@@ -149,9 +168,11 @@ function AssignGoal({ data, close }: { data: Workspace; close: () => void }) {
           <fieldset key={i} className="grid gap-3 rounded-lg border border-border p-3 sm:grid-cols-3">
             {kind === "OKR" && <label className="sm:col-span-3">{t("Kết quả then chốt", "Key result")} {i + 1}
               <input required maxLength={180} value={m.name} onChange={(e) => change(i, "name", e.target.value)} /></label>}
-            <label>{t("Đơn vị", "Unit")}<input required maxLength={40} value={m.unit} onChange={(e) => change(i, "unit", e.target.value)} /></label>
-            <label>{t("Số đầu kỳ", "Baseline")}<input type="number" step="any" required value={m.baseline} onChange={(e) => change(i, "baseline", e.target.value)} /></label>
-            <label>{t("Mức cần đạt", "Target")}<input type="number" step="any" required value={m.target} onChange={(e) => change(i, "target", e.target.value)} /></label>
+            <label className="sm:col-span-3">{t("Nguồn kết quả","Result source")}<select value={m.source} onChange={e => setMetrics(items => items.map((row,n)=> n === i ? {...row,source:e.target.value,baseline:e.target.value?"0":row.baseline,unit:e.target.value?t("lượt DN trong chiến dịch","campaign companies"):row.unit} : row))}>
+              <option value="">{t("Nhập kết quả thủ công","Manual check-in")}</option>{Object.entries(milestones).map(([k, label])=><option key={k} value={k}>{t("Chiến dịch KHDN","Corporate campaign")} · {t(...label)}</option>)}</select></label>
+            <label>{t("Đơn vị", "Unit")}<input required readOnly={!!m.source} maxLength={40} value={m.unit} onChange={(e) => change(i, "unit", e.target.value)} /></label>
+            <label>{t("Số đầu kỳ", "Baseline")}<input type="number" step="any" required readOnly={!!m.source} value={m.baseline} onChange={(e) => change(i, "baseline", e.target.value)} /></label>
+            <label>{t("Mức cần đạt", "Target")}<input type="number" step={m.source ? "1" : "any"} min={m.source ? 1 : undefined} required value={m.target} onChange={(e) => change(i, "target", e.target.value)} /></label>
             {m.target !== "" && m.baseline !== "" && Number(m.target) === Number(m.baseline) && <small className="sm:col-span-3 text-destructive">{t("Mức cần đạt phải khác số đầu kỳ.", "Target must differ from baseline.")}</small>}
             {kind === "OKR" && metrics.length > 1 && <Btn onClick={() => setMetrics(metrics.filter((_, n) => n !== i))}>{t("Bỏ kết quả này", "Remove key result")}</Btn>}
           </fieldset>
@@ -178,7 +199,7 @@ function UpdateGoal({ goal, close }: { goal: Goal; close: () => void }) {
         save.mutate(new FormData(e.currentTarget).getAll("actual").map(Number));
       }}>
         {goal.metrics.map((m, i) => <label key={i}>{m.name} · {t("Thực hiện", "Actual")} ({m.unit})
-          <input className={field} name="actual" type="number" step="any" required defaultValue={m.actual} /></label>)}
+          <input className={field} name="actual" type="number" step="any" required readOnly={!!m.source} defaultValue={m.actual} /></label>)}
         <ErrBox error={save.error} />
         <Btn type="submit" kind="primary" disabled={save.isPending}>{t("Lưu kết quả", "Save results")}</Btn>
       </form>

@@ -34,7 +34,7 @@ export interface CustomerForm {
 }
 
 // ── tiếp cận / chiến dịch ───────────────────────────────────────────────────
-export interface AudienceFilters { product: string; channel: string; segment?: string; ownership?: string; country?: string; industry?: string; province?: string; tier?: string; rm?: string; min_score?: number }
+export interface AudienceFilters { has_contact?: boolean; product: string; channel: string; segment?: string; ownership?: string; country?: string; industry?: string; province?: string; tier?: string; rm?: string; min_score?: number }
 export interface AudienceRow extends CorpSummary { product_score: number; reasons: string[]; expected_amount_bn: number; suppress_code?: string; suppress_reason?: string }
 export interface Audience {
   eligible: AudienceRow[]; eligible_total: number; suppressed: AudienceRow[]; suppressed_total: number; suppress_counts: Record<string, number>;
@@ -45,14 +45,16 @@ export interface CampaignRow {
   id: number; name: string; product: string; product_name: string; channel: string; language: string; framework: string; status: string; owner: string; owner_rm: string;
   created_at: string; total: number; counts: Record<string, number>; contacted_pct: number; reply_pct: number; interest_pct: number; conv_pct: number;
 }
-export interface CampaignTarget { id: number; customer_id: string; name: string; contact_name: string | null; segment: string; industry: string; rm_name: string; status: string; language: string; subject: string | null; body: string; sent_at: string | null }
+export type OutcomeKind = "meeting" | "proposal" | "signed" | "payroll";
+export type Outcome = { id: number; kind: OutcomeKind; occurred: string; reference: string };
+export interface CampaignTarget { outcomes: Outcome[]; followup: {due: string; action: string; version:number} | null; updated_at: string; id: number; customer_id: string; name: string; contact_name: string | null; segment: string; industry: string; rm_name: string; status: string; language: string; subject: string | null; body: string; sent_at: string | null }
 
 // ── hội thoại ───────────────────────────────────────────────────────────────
 export interface Thread {
   customer_id: string; name: string; contact_name: string | null; segment: string; rm_name: string; language: string; status: string; status_label: string; count: number; product: string | null;
   last: { direction: "in" | "out"; body: string; created_at: string; intent: string | null; intent_label: string | null };
 }
-export interface Msg { id: number; direction: "in" | "out"; channel: string; language: string | null; subject: string | null; body: string; intent: string | null; intent_label: string | null; product: string | null; created_by: string | null; created_at: string; campaign_id: number | null }
+export interface Msg { origin?:string|null; id: number; direction: "in" | "out"; channel: string; language: string | null; subject: string | null; body: string; intent: string | null; intent_label: string | null; product: string | null; created_by: string | null; created_at: string; campaign_id: number | null }
 export interface Suggestion { intent: string; intent_label: string; language: string; product: string | null; text: string; llm_used?: boolean; llm_error?: string | null }
 export interface ConvDetail {
   customer: Record<string, any>; status: string; status_label: string; messages: Msg[]; suggestion: Suggestion | null;
@@ -149,7 +151,7 @@ export const corpX = {
     post<{ logged: number; blocked: { customer_id: string; reason: string }[] }>("/outreach/log", { items, create_opportunity: true }),
   // chiến dịch
   campaigns: () => j<{ items: CampaignRow[] }>("/campaigns"),
-  campaign: (id: number) => j<{ campaign: CampaignRow; targets: CampaignTarget[]; statuses: string[] }>(`/campaigns/${id}`),
+  campaign: (id: number) => j<{ campaign: CampaignRow; targets: CampaignTarget[]; statuses: string[]; can_manage: boolean }>(`/campaigns/${id}`),
   createCampaign: (b: AudienceFilters & { name: string; language: string; framework: string; customer_ids?: string[] }) => post<{ id: number; targets: number; skipped: number }>("/campaigns", b),
   setTarget: (cid: number, tid: number, status: string) => patch<{ ok: boolean }>(`/campaigns/${cid}/targets/${tid}`, { status }),
   targetSent: (cid: number, tid: number) => post<{ logged: number }>(`/campaigns/${cid}/targets/${tid}/sent`, {}),

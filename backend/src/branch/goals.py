@@ -9,6 +9,8 @@ from sqlalchemy import JSON, Column, Date, ForeignKey, Integer, String
 from src.accounts.deps import current_user, require_admin
 from src.accounts.models import AppUser
 from src.database import Base, get_db
+from src.corporate.results import Outcome, EventKind
+from src.corporate.models import CorpCustomer
 from .catalog import DEPARTMENTS, directory
 from .ledger import append_receipt
 from .router import validate_owner
@@ -32,6 +34,7 @@ class Goal(Base):
 
 
 class Metric(BaseModel):
+    source: EventKind | None = None
     name: Label
     unit: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
     baseline: Amount
@@ -39,6 +42,8 @@ class Metric(BaseModel):
 
     @model_validator(mode="after")
     def measurable(self):
+        if self.source and (self.baseline != 0 or self.target <= 0 or not self.target.is_integer()):
+            raise ValueError("Chỉ tiêu lấy từ chiến dịch cần số đầu kỳ 0 và mục tiêu nguyên dương")
         if self.baseline == self.target:
             raise ValueError("Mục tiêu phải khác số đầu kỳ")
         return self
@@ -78,6 +83,29 @@ def as_dict(goal):
     return {col.name: getattr(goal, col.name) for col in Goal.__table__.columns}
 
 
+def evidence(db, goal, source, user):
+    rows = (db.query(Outcome, CorpCustomer).outerjoin(CorpCustomer, CorpCustomer.customer_id == Outcome.customer_id)
+            .filter(Outcome.owner_id == goal.owner_id, Outcome.kind == source,
+                    Outcome.occurred.between(goal.start, goal.due)).order_by(Outcome.occurred, Outcome.id))
+    return [{"id": e.id, "occurred": e.occurred,
+             "customer_id": c.customer_id if c and (user.is_admin or c.rm_name == user.rm_name) else None,
+             "name": c.name if c and (user.is_admin or c.rm_name == user.rm_name) else None,
+             "reference": e.reference if c and (user.is_admin or c.rm_name == user.rm_name) else None}
+            for e, c in rows]
+
+
+def display_goal(db, goal, user):
+    result = as_dict(goal)
+    result["metrics"] = []
+    for metric in goal.metrics:
+        view = dict(metric)
+        if metric.get("source"):
+            rows = evidence(db, goal, metric["source"], user)
+            view.update(actual=len(rows), evidence=rows)
+        result["metrics"].append(view)
+    return result
+
+
 @router.get("")
 def list_goals(user=Depends(current_user), db=Depends(get_db)):
     owners = db.query(AppUser)
@@ -87,7 +115,7 @@ def list_goals(user=Depends(current_user), db=Depends(get_db)):
         "departments": directory(),
         "owners": [dict(id=o.id, name=o.full_name, active=o.is_active)
                    for o in owners.order_by(AppUser.full_name)],
-        "goals": [as_dict(g) for g in visible(db, user).order_by(Goal.due, Goal.id)],
+        "goals": [display_goal(db, g, user) for g in visible(db, user).order_by(Goal.due, Goal.id)],
     }
 
 
@@ -111,14 +139,16 @@ def check_in(goal_id: int, body: CheckIn, user=Depends(current_user), db=Depends
         raise HTTPException(404, "Không tìm thấy chỉ tiêu")
     if len(goal.metrics) != len(body.actuals):
         raise HTTPException(422, "Thiếu hoặc thừa kết quả")
+    if all(m.get("source") for m in goal.metrics):
+        raise HTTPException(422, "Kết quả chỉ tiêu lấy từ hồ sơ chiến dịch")
     before = [m["actual"] for m in goal.metrics]
-    metrics = [dict(m, actual=value) for m, value in zip(goal.metrics, body.actuals)]
+    metrics = [dict(m) if m.get("source") else dict(m, actual=value) for m, value in zip(goal.metrics, body.actuals)]
     if not query.filter(Goal.version == body.version).update(
         {Goal.metrics: metrics, Goal.version: body.version + 1}, synchronize_session=False
     ):
         raise HTTPException(409, "Chỉ tiêu đã thay đổi. Hãy mở lại để cập nhật.")
     append_receipt(db, user, "goal.check_in", {
-        "id": goal_id, "version": body.version + 1, "before": before, "after": body.actuals,
+        "id": goal_id, "version": body.version + 1, "before": before, "after": [m["actual"] for m in metrics],
     })
     db.commit()
     db.refresh(goal)

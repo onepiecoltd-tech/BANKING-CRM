@@ -5,6 +5,7 @@ export const Route = createFileRoute("/administration")({ component: Administrat
 function Administration() {
   const { isAdmin } = useAuth();
   const links = [
+    ["/channels", "Kênh liên lạc", "Communication channels"],
     ["/branch-ai", "Kết nối AI", "AI connections"],
     ...(isAdmin
       ? [

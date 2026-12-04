@@ -42,7 +42,10 @@ RETAIL_CHILDREN = [("transactions", Transaction), ("interactions", Interaction),
 _RETAIL_KEY = {"transactions": "customer_id", "interactions": "customer_id", "consents": "canonical_id",
                "suppressions": "canonical_id", "identity_graph": "canonical_id", "sessions": "canonical_id",
                "cadence_jobs": "canonical_id", "audit_logs": "customer_id"}
-CORP_CHILDREN = [("monthly", CorpMonthly), ("interactions", CorpInteraction), ("opportunities", CorpOpportunity),
+from .precheck import Review
+from .results import FollowUp, Outcome
+
+CORP_CHILDREN = [("prechecks", Review), ("followups", FollowUp), ("results", Outcome), ("monthly", CorpMonthly), ("interactions", CorpInteraction), ("opportunities", CorpOpportunity),
                  ("messages", CorpMessage), ("targets", CorpCampaignTarget), ("optout", CorpOptOut)]
 
 
@@ -126,11 +129,15 @@ def _delete_corp_demo(db) -> dict:
     out = {"customers": len(ids)}
     for i in range(0, len(ids), 400):
         chunk = ids[i:i + 400]
+        from src.channels.inbox import purge_customer_channels
+        purge_customer_channels(db,chunk)
         for name, m in CORP_CHILDREN:
             out[name] = out.get(name, 0) + db.query(m).filter(m.customer_id.in_(chunk)).delete(synchronize_session=False)
         db.query(CorpCustomer).filter(CorpCustomer.customer_id.in_(chunk)).delete(synchronize_session=False)
     out["messages"] = out.get("messages", 0) + db.query(CorpMessage).filter(CorpMessage.created_by == "demo").delete(synchronize_session=False)
     if demo_cp:
+        for m in (FollowUp, Outcome):
+            db.query(m).filter(m.campaign_id.in_(demo_cp)).delete(synchronize_session=False)
         out["targets"] = out.get("targets", 0) + db.query(CorpCampaignTarget).filter(CorpCampaignTarget.campaign_id.in_(demo_cp)).delete(synchronize_session=False)
         out["campaigns"] = db.query(CorpCampaign).filter(CorpCampaign.id.in_(demo_cp)).delete(synchronize_session=False)
     return out
