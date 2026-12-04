@@ -11,6 +11,7 @@ import {
   BarChart3,
   Settings,
   Rocket,
+  Target,
   Building2,
   ClipboardList,
   Fingerprint,
@@ -51,7 +52,7 @@ function retailNav(): NavItem[] {
     { to: "/workspace", label: t("RM AI Workspace"), icon: Sparkles, badge: "AI" },
     { to: "/customers", label: t("Hồ sơ khách cá nhân", "Retail customer profiles"), icon: Users },
     { to: "/outreach", label: t("Outreach Center"), icon: Send },
-    { to: "/campaign", label: t("Campaign Builder"), icon: Rocket, badge: "NEW" },
+    { to: "/campaign", label: t("Chiến dịch Cá nhân", "Retail campaigns"), icon: Rocket },
     { to: "/conversations", label: t("Conversation Console"), icon: MessagesSquare },
     { to: "/reasoning", label: t("Reasoning & Trace"), icon: Network },
     { to: "/analytics", label: t("Analytics"), icon: BarChart3 },
@@ -80,7 +81,7 @@ function corpNav(): NavItem[] {
       badge: "AI",
     },
     { to: "/corp/outreach", label: t("Trung tâm tiếp cận", "Outreach center"), icon: Send },
-    { to: "/corp/campaigns", label: t("Chiến dịch", "Campaigns"), icon: Rocket },
+    { to: "/corp/campaigns", label: t("Chiến dịch KHDN", "Corporate campaigns"), icon: Rocket },
     {
       to: "/corp/conversations",
       label: t("Hội thoại khách hàng", "Conversations"),
@@ -108,13 +109,7 @@ function adminNav(): NavItem[] {
     },
     {
       to: "/settings",
-      label: t("Cài đặt hệ thống", "System settings"),
-      icon: Settings,
-      adminOnly: true,
-    },
-    {
-      to: "/corp/settings",
-      label: t("Cấu hình CRM doanh nghiệp", "Corporate settings"),
+      label: t("Cài đặt vận hành", "Operating settings"),
       icon: Settings,
       adminOnly: true,
     },
@@ -185,6 +180,7 @@ export function AppLayout() {
       .map((to) => catalog.find((i) => i.to === to)!)
       .filter((i) => i && (isAdmin || !i.adminOnly)),
   ];
+  const goalsNav = { to: "/goals", label: t("Phân giao KPI/OKR", "KPI & OKR assignments"), icon: Target };
   const ADMIN = adminNav().filter((i) => isAdmin || !i.adminOnly);
   const adminArea = path === "/administration" || adminNav().some((i) => i.to === path);
   const initials = (user?.full_name ?? "?")
@@ -233,12 +229,13 @@ export function AppLayout() {
 
       <nav
         className="flex-1 overflow-y-auto px-3 py-3 space-y-1"
-        aria-label={t("Điều hướng chi nhánh", "Branch navigation")}
+        aria-label={t("Điều hướng chính", "Main navigation")}
       >
         {renderItem(
-          { to: "/", label: t("Điều hành chi nhánh", "Branch operations"), icon: LayoutDashboard },
+          { to: "/", label: t("Điều hành", "Operations"), icon: LayoutDashboard },
           prefix,
         )}
+        {renderItem(goalsNav, prefix)}
         <div className="office-wheel" aria-label={t("Chọn phòng ban", "Choose department")}>
           <span className="wheel-core">
             <Building2 size={20} />
@@ -330,9 +327,8 @@ export function AppLayout() {
             <Menu className="w-5 h-5" />
           </button>
           <div className="flex-1 min-w-0 truncate text-sm text-muted-foreground">
-            {t("Văn phòng chi nhánh", "Branch office")} <span aria-hidden="true">/</span>{" "}
             <span className="text-foreground">
-              {[...NAV, ...ADMIN].find((i) => i.to === location.pathname)?.label ??
+              {[goalsNav, ...NAV, ...ADMIN].find((i) => i.to === location.pathname)?.label ??
                 (location.pathname === "/branch-ai"
                   ? t("Kết nối AI", "AI connections")
                   : t("Điều hành", "Operations"))}

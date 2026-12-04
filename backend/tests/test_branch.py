@@ -163,6 +163,44 @@ class BranchTest(unittest.IsolatedAsyncioTestCase):
                     -32602,
                 )
 
+            await self.check_goal_assignments(
+                c, admin_headers, staff_headers, admin["user"]["id"], uid
+            )
+
+    async def check_goal_assignments(self, client, admin, employee, manager_id, owner_id):
+        url = "/api/branch/goals"
+        metric = dict(name="Hồ sơ tồn", unit="hồ sơ", baseline=12, target=4)
+        assignment = dict(kind="KPI", title="Giảm hồ sơ tồn", department="khdn",
+                          start="2026-11-01", due="2026-11-30", metrics=[metric],
+                          owner_id=owner_id)
+        denied = await client.post(url, headers=employee, json=assignment)
+        self.assertEqual(denied.status_code, 403)
+        invalid = await client.post(url, headers=admin, json=dict(assignment, due="2026-10-01"))
+        self.assertEqual(invalid.status_code, 422)
+        created = await client.post(url, headers=admin, json=assignment)
+        self.assertEqual(created.status_code, 201)
+        goal = created.json()
+        self.assertEqual(goal["metrics"][0]["actual"], 12)
+        resource = f"{url}/{goal['id']}"
+        check_in = dict(version=goal["version"], actuals=[8])
+        updated = await client.patch(resource, headers=employee, json=check_in)
+        self.assertEqual(updated.json()["metrics"][0]["actual"], 8)
+        conflict = await client.patch(resource, headers=admin, json=check_in)
+        self.assertEqual(conflict.status_code, 409)
+
+        second = dict(name="Cuộc hẹn", unit="cuộc", baseline=0, target=20)
+        objective = dict(assignment, kind="OKR", owner_id=manager_id, metrics=[metric, second])
+        private = await client.post(url, headers=admin, json=objective)
+        self.assertEqual(private.status_code, 201)
+        private_url = f"{url}/{private.json()['id']}"
+        denied = await client.patch(private_url, headers=employee, json=dict(version=1, actuals=[4, 20]))
+        self.assertEqual(denied.status_code, 404)
+        mine = (await client.get(url, headers=employee)).json()["goals"]
+        self.assertEqual([g["id"] for g in mine], [goal["id"]])
+        ledger = (await client.get("/api/branch/ledger", headers=admin)).json()
+        self.assertTrue(ledger["valid"])
+        self.assertIn("goal.check_in", [r["action"] for r in ledger["recent"]])
+
     async def check_portfolio(self, c, ah, sh, manager, staff):
         import asyncio
         from sqlalchemy import text

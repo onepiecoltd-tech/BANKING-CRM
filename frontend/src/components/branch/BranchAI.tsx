@@ -60,7 +60,7 @@ export function BranchAI() {
                 ask.mutate();
               }}
             >
-              <h2>{t("Trợ lý chi nhánh", "Branch assistant")}</h2>
+              <h2>{t("Trợ lý CRM", "CRM assistant")}</h2>
               <label>
                 {t("Nhà cung cấp", "Provider")}
                 <select

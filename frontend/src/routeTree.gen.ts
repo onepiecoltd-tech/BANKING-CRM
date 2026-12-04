@@ -16,6 +16,7 @@ import { Route as RetailRouteImport } from './routes/retail'
 import { Route as ReasoningRouteImport } from './routes/reasoning'
 import { Route as OutreachRouteImport } from './routes/outreach'
 import { Route as IntegrityRouteImport } from './routes/integrity'
+import { Route as GoalsRouteImport } from './routes/goals'
 import { Route as CustomersRouteImport } from './routes/customers'
 import { Route as ConversationsRouteImport } from './routes/conversations'
 import { Route as CampaignRouteImport } from './routes/campaign'
@@ -73,6 +74,11 @@ const OutreachRoute = OutreachRouteImport.update({
 const IntegrityRoute = IntegrityRouteImport.update({
   id: '/integrity',
   path: '/integrity',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GoalsRoute = GoalsRouteImport.update({
+  id: '/goals',
+  path: '/goals',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CustomersRoute = CustomersRouteImport.update({
@@ -199,6 +205,7 @@ export interface FileRoutesByFullPath {
   '/campaign': typeof CampaignRoute
   '/conversations': typeof ConversationsRoute
   '/customers': typeof CustomersRoute
+  '/goals': typeof GoalsRoute
   '/integrity': typeof IntegrityRoute
   '/outreach': typeof OutreachRoute
   '/reasoning': typeof ReasoningRoute
@@ -231,6 +238,7 @@ export interface FileRoutesByTo {
   '/campaign': typeof CampaignRoute
   '/conversations': typeof ConversationsRoute
   '/customers': typeof CustomersRoute
+  '/goals': typeof GoalsRoute
   '/integrity': typeof IntegrityRoute
   '/outreach': typeof OutreachRoute
   '/reasoning': typeof ReasoningRoute
@@ -264,6 +272,7 @@ export interface FileRoutesById {
   '/campaign': typeof CampaignRoute
   '/conversations': typeof ConversationsRoute
   '/customers': typeof CustomersRoute
+  '/goals': typeof GoalsRoute
   '/integrity': typeof IntegrityRoute
   '/outreach': typeof OutreachRoute
   '/reasoning': typeof ReasoningRoute
@@ -298,6 +307,7 @@ export interface FileRouteTypes {
     | '/campaign'
     | '/conversations'
     | '/customers'
+    | '/goals'
     | '/integrity'
     | '/outreach'
     | '/reasoning'
@@ -330,6 +340,7 @@ export interface FileRouteTypes {
     | '/campaign'
     | '/conversations'
     | '/customers'
+    | '/goals'
     | '/integrity'
     | '/outreach'
     | '/reasoning'
@@ -362,6 +373,7 @@ export interface FileRouteTypes {
     | '/campaign'
     | '/conversations'
     | '/customers'
+    | '/goals'
     | '/integrity'
     | '/outreach'
     | '/reasoning'
@@ -395,6 +407,7 @@ export interface RootRouteChildren {
   CampaignRoute: typeof CampaignRoute
   ConversationsRoute: typeof ConversationsRoute
   CustomersRoute: typeof CustomersRoute
+  GoalsRoute: typeof GoalsRoute
   IntegrityRoute: typeof IntegrityRoute
   OutreachRoute: typeof OutreachRoute
   ReasoningRoute: typeof ReasoningRoute
@@ -469,6 +482,13 @@ declare module '@tanstack/react-router' {
       path: '/integrity'
       fullPath: '/integrity'
       preLoaderRoute: typeof IntegrityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/goals': {
+      id: '/goals'
+      path: '/goals'
+      fullPath: '/goals'
+      preLoaderRoute: typeof GoalsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/customers': {
@@ -643,6 +663,7 @@ const rootRouteChildren: RootRouteChildren = {
   CampaignRoute: CampaignRoute,
   ConversationsRoute: ConversationsRoute,
   CustomersRoute: CustomersRoute,
+  GoalsRoute: GoalsRoute,
   IntegrityRoute: IntegrityRoute,
   OutreachRoute: OutreachRoute,
   ReasoningRoute: ReasoningRoute,

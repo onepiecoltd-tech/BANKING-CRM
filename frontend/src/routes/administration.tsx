@@ -9,8 +9,7 @@ function Administration() {
     ...(isAdmin
       ? [
           ["/admin/users", "Người dùng & phân quyền", "Users & permissions"],
-          ["/settings", "Cài đặt hệ thống", "System settings"],
-          ["/corp/settings", "Cấu hình CRM doanh nghiệp", "Corporate settings"],
+          ["/settings", "Cài đặt vận hành", "Operating settings"],
           ["/integrity", "Đối soát lịch sử thay đổi", "Integrity history"],
         ]
       : []),
