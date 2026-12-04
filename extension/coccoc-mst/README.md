@@ -1,6 +1,6 @@
 # BankRM – Tra cứu MST (tiện ích Cốc Cốc)
 
-Phiên bản 1.1.0 dùng masothue.com để tra thông tin doanh nghiệp theo mã số thuế.
+Phiên bản 1.1.1 dùng masothue.com để tra thông tin doanh nghiệp theo mã số thuế.
 
 ## Cài đặt hoặc cập nhật
 
@@ -12,7 +12,7 @@ Phiên bản 1.1.0 dùng masothue.com để tra thông tin doanh nghiệp theo m
 ## Sử dụng
 
 - Trong hồ sơ doanh nghiệp, chọn **Tra cứu theo MST**. Tra hàng loạt từ danh sách **Khách hàng doanh nghiệp** bằng cách chọn hồ sơ và bấm **Tra cứu**.
-- Nếu Mã Số Thuế yêu cầu xác minh, tiện ích đưa tab tra cứu lên trước. Hãy xác minh trực tiếp trên trang. Tiện ích chờ trang sẵn sàng trong tối đa 3 phút mỗi lượt. Khi hết thời gian xác minh, tab vẫn mở để bạn hoàn tất rồi tra lại.
+- Nếu Mã Số Thuế yêu cầu xác minh, tiện ích đưa tab tra cứu lên trước. Hãy xác minh trực tiếp trên trang. Tiện ích chờ trang sẵn sàng trong tối đa 3 phút mỗi lượt. Sau khi xác minh, tiện ích điền MST vào ô tìm kiếm đang hiển thị và gửi bằng nút tìm của trang. Khi hết thời gian xác minh, tab vẫn mở để bạn hoàn tất rồi tra lại.
 - Nếu nguồn từ chối truy cập hoặc giới hạn lượt tra, đợt tra cứu dừng và hiển thị lý do.
 - Tiện ích kiểm tra mã số thuế và tên doanh nghiệp. CRM chỉ bổ sung các ô còn trống.
 

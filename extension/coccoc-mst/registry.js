@@ -19,19 +19,56 @@
     return 'ready';
   }
 
+  let preparedInput = null;
+  let preparedCode = '';
+  let submitted = false;
+
   function search({ taxCode }) {
-    const form = [...document.querySelectorAll('form')].find(item => {
-      try {
-        const url = new URL(item.action, location.href);
-        return url.origin === location.origin && /^\/Search\/?$/i.test(url.pathname) && ['', '_self'].includes(item.target);
-      } catch { return false; }
+    if (document.readyState === 'loading' || !document.body || pageState() !== 'ready') return null;
+    // Mobile and desktop layouts can contain two copies of the form.
+    const input = [...document.querySelectorAll('input')].find(el => {
+      if (!['search', 'text', 'tel', 'number'].includes(el.type) || el.disabled || el.readOnly || !visible(el) || !el.form) return false;
+      const action = new URL(el.form.action || location.href, location.href);
+      if (action.origin !== location.origin || !['', '_self'].includes(el.form.target.toLowerCase())) return false;
+      const hint = [el.placeholder, el.getAttribute('aria-label')].join(' ');
+      return /mã số thuế|tax code/i.test(hint) ||
+        (/^\/search\/?$/i.test(action.pathname) && /^(?:q|query|keyword|search)$/i.test(el.name || el.id));
     });
-    const input = form?.querySelector('input[name="q"]');
-    const token = form?.querySelector('input[name="token"]');
-    if (!input || (token && !token.value)) return null;
-    input.value = taxCode;
-    // Gửi form gốc khi trang đã sẵn sàng, không tương tác với CAPTCHA.
-    setTimeout(() => form.requestSubmit(), 0);
+    if (!input) return null;
+    if (input !== preparedInput || taxCode !== preparedCode || input.value !== taxCode) {
+      input.focus();
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      setValue.call(input, taxCode);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keyup', { key: taxCode.slice(-1), bubbles: true }));
+      preparedInput = input;
+      preparedCode = taxCode;
+      submitted = false;
+      // Give the site's handlers a turn to enable or render its search button.
+      return { filled: true };
+    }
+    if (submitted) return { submitted: true };
+    const form = input.form;
+    const buttons = [...form.elements].filter(el => {
+      if (el.type === 'submit' || el.type === 'image') return true;
+      if (el.type !== 'button') return false;
+      const label = [el.textContent, el.value, el.title, el.getAttribute('aria-label')].join(' ');
+      return /tìm kiếm|tra cứu|search/i.test(label) || el.classList.contains('btn-search-submit');
+    });
+    const button = buttons.find(el => visible(el) && !el.matches(':disabled'));
+    if (buttons.length && !button) return { filled: true };
+    if (button?.hasAttribute('formaction') && new URL(button.formAction, location.href).origin !== location.origin) return { filled: true };
+    if (button?.formTarget && button.formTarget.toLowerCase() !== '_self') return { filled: true };
+    submitted = true;
+    setTimeout(() => {
+      if (pageState() !== 'ready' || !input.isConnected || input.value !== taxCode) {
+        submitted = false;
+        return;
+      }
+      if (button) button.click();
+      else form.requestSubmit();
+    }, 0);
     return { submitted: true };
   }
 

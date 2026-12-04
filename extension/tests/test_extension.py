@@ -16,7 +16,8 @@ HOME = ('<html><body><form action="/Search/"><input name="q"><input type="hidden
 CRM = "<html><body>CRM</body></html>"
 LOOKUP_JS = """([mst,name]) => new Promise(res => {
   const id = 'x' + Math.random();
-  addEventListener('message', e => { if (e.data?.channel === 'bankrm-ext' && e.data.type === 'response' && e.data.id === id) res(e.data.result); });
+  const timeout = setTimeout(() => res({status:'test_timeout'}), 18000);
+  addEventListener('message', e => { if (e.data?.channel === 'bankrm-ext' && e.data.type === 'response' && e.data.id === id) { clearTimeout(timeout); res(e.data.result); } });
   postMessage({channel: 'bankrm-crm', id, action: 'lookup', taxCode: mst, name}, location.origin);
 })"""
 
@@ -47,7 +48,7 @@ def base(u, profile_mst=MST):
     if u.startswith("http://127.0.0.1"): return 200, CRM
     if u.rstrip("/") == "https://masothue.com": return 200, HOME
     if "/Search/" in u:
-        to = f"https://masothue.com/{profile_mst}-abc" if "token=TKN9" in u else "https://masothue.com/0999999999-khac"
+        to = f"https://masothue.com/{profile_mst}-abc" if "token=TKN9" in u and f"q={MST}" in u else "https://masothue.com/0999999999-khac"
         return 200, f'<script>location.replace("{to}")</script>'
     assert u.startswith("https://masothue.com/"), u
     return 200, PROFILE.format(mst=profile_mst)
@@ -101,3 +102,42 @@ def test_wrong_company_not_matched():
 def test_cloudflare_403_stops():
     r = lookup(lambda u: (200, CRM) if u.startswith("http://127.0.0.1") else (403, "<html><body>Sorry, you have been blocked</body></html>"))
     assert r["status"] == "blocked", r
+
+def test_visible_form_receives_input_after_verification():
+    from urllib.parse import parse_qs, urlsplit
+    calls = []
+
+    def handler(url):
+        if url.rstrip("/") == "https://masothue.com":
+            return 200, '<script>location.replace("/tra-cuu")</script>'
+        if url.endswith("/tra-cuu"):
+            return 200, """<title>Just a moment</title><body>
+                <div id="challenge-form">Verify you are human</div>
+                <form hidden action="/Search/"><input name="q"></form>
+                <form id="lookup"><input type="search" placeholder="Nhập mã số thuế, CMND, tên công ty">
+                  <input type="hidden" name="token"><button type="submit" disabled>Tìm</button></form>
+                <script>
+                  const form = document.querySelector('#lookup');
+                  const query = form.querySelector('input[type=search]');
+                  const btn = form.querySelector('button');
+                  let typed = '', changed = false, clicked = false;
+                  query.oninput = () => { typed = query.value; };
+                  query.onchange = () => { changed = typed === query.value; btn.disabled = false; };
+                  btn.onclick = () => { clicked = true; };
+                  form.onsubmit = e => {
+                    e.preventDefault();
+                    const ok = changed && clicked && !document.querySelector('#challenge-form');
+                    location.assign('/Search/?q=' + (ok ? typed : 'invalid') + '&token=TKN9');
+                  };
+                  setTimeout(() => {
+                    document.querySelector('#challenge-form').remove();
+                    document.title = 'Tra cứu';
+                  }, 1300);
+                </script></body>"""
+        if "/Search/" in url:
+            calls.append(parse_qs(urlsplit(url).query).get("q"))
+        return base(url)
+
+    result = lookup(handler)
+    assert calls == [[MST]], (result, calls)
+    assert result["status"] == "matched", result
