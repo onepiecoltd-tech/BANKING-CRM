@@ -41,7 +41,7 @@ export function CustomerLookupBatch({ selection }: { selection?: Selection }) {
         counts.current = item.name;
         setProgress({ ...counts });
         const result = await extLookup(item.tax_code, item.name);
-        if (!result) throw new Error(t("Tiện ích tra cứu không phản hồi.", "The lookup extension did not respond."));
+        if (!result) throw new Error(t("Tiện ích chưa phản hồi sau 30 giây.", "The lookup extension did not respond within 30 seconds."));
         const saved = await corpX.lookupSave(item.customer_id, result, true);
         counts.done++;
         if (saved.filled?.length) counts.updated++;
@@ -81,8 +81,8 @@ export function CustomerLookupBatch({ selection }: { selection?: Selection }) {
           {progress.skipped > 0 && <>{t("Bỏ qua", "Skipped")} {progress.skipped} · </>}
           {progress.current || message}
           {running && progress.current && (
-            <p>{t("Nếu masothue.com yêu cầu xác minh, hãy hoàn tất trên tab tra cứu. Mỗi lượt chờ tối đa 3 phút.",
-              "If masothue.com asks for verification, complete it in the lookup tab. Each lookup waits up to 3 minutes.")}</p>
+            <p>{t("Nếu masothue.com yêu cầu xác minh, hãy hoàn tất trên tab tra cứu. Mỗi lượt chờ tối đa 30 giây.",
+              "If masothue.com asks for verification, complete it in the lookup tab. Each lookup waits up to 30 seconds.")}</p>
           )}
         </div>
       )}

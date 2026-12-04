@@ -7,10 +7,10 @@
   document.addEventListener('DOMContentLoaded', () => post({ type: 'ready', version }));
   window.addEventListener('message', async event => {
     if (event.source !== window || event.origin !== location.origin || event.data?.channel !== 'bankrm-crm') return;
-    const { id, action, taxCode, name } = event.data;
+    const { id, action, taxCode, name, deadline } = event.data;
     if (!['ping', 'lookup'].includes(action)) return;
     try {
-      const result = await chrome.runtime.sendMessage({ kind: 'bankrm', action, taxCode, name });
+      const result = await chrome.runtime.sendMessage({ kind: 'bankrm', action, taxCode, name, deadline });
       post({ type: 'response', id, result });
     } catch (error) {
       post({ type: 'response', id, result: { status: 'error', message: `Tiện ích lỗi: ${error.message || error}` } });

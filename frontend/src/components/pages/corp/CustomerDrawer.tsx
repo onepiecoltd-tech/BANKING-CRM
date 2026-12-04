@@ -129,7 +129,7 @@ function MstLookup({ id, taxCode, name }: { id: string; taxCode: string; name: s
       setNoExt(false);
       if (!(await extensionAvailable())) { setNoExt(true); throw new Error(NO_EXTENSION_MSG); }
       const r = await extLookup(taxCode, name);
-      if (!r) throw new Error(t("Tiện ích không phản hồi sau 4 phút.", "Extension did not respond."));
+      if (!r) throw new Error(t("Tiện ích không phản hồi sau 30 giây.", "Extension did not respond within 30 seconds."));
       return corpX.lookupSave(id, r);
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["corp"] }); },

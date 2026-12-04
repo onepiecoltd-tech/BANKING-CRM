@@ -23,8 +23,8 @@
   let preparedCode = '';
   let submitted = false;
 
-  function search({ taxCode }) {
-    if (document.readyState === 'loading' || !document.body || pageState() !== 'ready') return null;
+  function search({ taxCode, deadline }) {
+    if (Date.now() >= deadline || document.readyState === 'loading' || !document.body || pageState() !== 'ready') return null;
     // Mobile and desktop layouts can contain two copies of the form.
     const input = [...document.querySelectorAll('input')].find(el => {
       if (!['search', 'text', 'tel', 'number'].includes(el.type) || el.disabled || el.readOnly || !visible(el) || !el.form) return false;
@@ -62,7 +62,7 @@
     if (button?.formTarget && button.formTarget.toLowerCase() !== '_self') return { filled: true };
     submitted = true;
     setTimeout(() => {
-      if (pageState() !== 'ready' || !input.isConnected || input.value !== taxCode) {
+      if (Date.now() >= deadline || pageState() !== 'ready' || !input.isConnected || input.value !== taxCode) {
         submitted = false;
         return;
       }
