@@ -113,6 +113,7 @@ function adminNav(): NavItem[] {
       icon: Settings,
       adminOnly: true,
     },
+    { to: "/channels", label: t("Kênh liên lạc", "Communication channels"), icon: MessagesSquare },
     { to: "/branch-ai", label: t("Kết nối AI", "AI connections"), icon: Network },
     {
       to: "/integrity",

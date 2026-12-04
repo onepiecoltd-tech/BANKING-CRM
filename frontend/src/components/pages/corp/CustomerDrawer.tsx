@@ -11,7 +11,9 @@ import { extensionAvailable, extLookup, NO_EXTENSION_MSG } from "@/lib/mstExtens
 import { Modal, Btn, inputCls, ErrBox } from "./shared";
 import { TierBadge, FlagBadge, useMeta, useRmOptions, productName, fmtDate, LANG_LABEL, CHANNEL_LABEL, copyText } from "./shared";
 
-type Tab = "overview" | "cashflow" | "opps" | "draft" | "history";
+import { CreditPrecheck } from "./CreditPrecheck";
+
+type Tab = "precheck" | "overview" | "cashflow" | "opps" | "draft" | "history";
 
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
   return (
@@ -47,6 +49,7 @@ export function CustomerDrawer({ id, onClose }: { id: string; onClose: () => voi
     ["cashflow", t("Dòng tiền", "Cash flow")],
     ["opps", t("Cơ hội sản phẩm", "Product opportunities")],
     ["draft", t("Soạn tin", "Draft message")],
+    ["precheck", t("Sơ thẩm", "Pre-check")],
     ["history", t("Lịch sử", "History")],
   ];
 
@@ -101,6 +104,7 @@ export function CustomerDrawer({ id, onClose }: { id: string; onClose: () => voi
 
         {isLoading || !data ? null : (
           <div className="p-6 space-y-5">
+            {tab === "precheck" && <CreditPrecheck cid={id} />}
             {tab === "overview" && <Overview d={data} meta={meta} />}
             {tab === "cashflow" && <Cashflow d={data} />}
             {tab === "opps" && <Opps d={data} meta={meta} onDraft={(p) => { setDraftProduct(p); setTab("draft"); }} onChanged={() => qc.invalidateQueries({ queryKey: ["corp"] })} />}

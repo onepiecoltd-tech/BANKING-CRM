@@ -167,7 +167,11 @@ def update_customer(cid: str, body: CustomerIn, request: Request, user=Depends(c
 
 
 def purge_customers(db, ids: list[str]):
-    for model in (CorpMonthly, CorpInteraction, CorpOpportunity, CorpMessage, CorpCampaignTarget, CorpOptOut):
+    from .results import Outcome, FollowUp
+    from .precheck import Review
+    from src.channels.inbox import purge_customer_channels
+    purge_customer_channels(db, ids)
+    for model in (Review, Outcome, FollowUp, CorpMonthly, CorpInteraction, CorpOpportunity, CorpMessage, CorpCampaignTarget, CorpOptOut):
         db.query(model).filter(model.customer_id.in_(ids)).delete(synchronize_session=False)
     db.query(CorpCustomer).filter(CorpCustomer.customer_id.in_(ids)).delete(synchronize_session=False)
 

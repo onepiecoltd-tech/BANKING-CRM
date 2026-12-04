@@ -19,6 +19,7 @@ import { Route as IntegrityRouteImport } from './routes/integrity'
 import { Route as GoalsRouteImport } from './routes/goals'
 import { Route as CustomersRouteImport } from './routes/customers'
 import { Route as ConversationsRouteImport } from './routes/conversations'
+import { Route as ChannelsRouteImport } from './routes/channels'
 import { Route as CampaignRouteImport } from './routes/campaign'
 import { Route as BranchAiRouteImport } from './routes/branch-ai'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
@@ -89,6 +90,11 @@ const CustomersRoute = CustomersRouteImport.update({
 const ConversationsRoute = ConversationsRouteImport.update({
   id: '/conversations',
   path: '/conversations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChannelsRoute = ChannelsRouteImport.update({
+  id: '/channels',
+  path: '/channels',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CampaignRoute = CampaignRouteImport.update({
@@ -203,6 +209,7 @@ export interface FileRoutesByFullPath {
   '/analytics': typeof AnalyticsRoute
   '/branch-ai': typeof BranchAiRoute
   '/campaign': typeof CampaignRoute
+  '/channels': typeof ChannelsRoute
   '/conversations': typeof ConversationsRoute
   '/customers': typeof CustomersRoute
   '/goals': typeof GoalsRoute
@@ -236,6 +243,7 @@ export interface FileRoutesByTo {
   '/analytics': typeof AnalyticsRoute
   '/branch-ai': typeof BranchAiRoute
   '/campaign': typeof CampaignRoute
+  '/channels': typeof ChannelsRoute
   '/conversations': typeof ConversationsRoute
   '/customers': typeof CustomersRoute
   '/goals': typeof GoalsRoute
@@ -270,6 +278,7 @@ export interface FileRoutesById {
   '/analytics': typeof AnalyticsRoute
   '/branch-ai': typeof BranchAiRoute
   '/campaign': typeof CampaignRoute
+  '/channels': typeof ChannelsRoute
   '/conversations': typeof ConversationsRoute
   '/customers': typeof CustomersRoute
   '/goals': typeof GoalsRoute
@@ -305,6 +314,7 @@ export interface FileRouteTypes {
     | '/analytics'
     | '/branch-ai'
     | '/campaign'
+    | '/channels'
     | '/conversations'
     | '/customers'
     | '/goals'
@@ -338,6 +348,7 @@ export interface FileRouteTypes {
     | '/analytics'
     | '/branch-ai'
     | '/campaign'
+    | '/channels'
     | '/conversations'
     | '/customers'
     | '/goals'
@@ -371,6 +382,7 @@ export interface FileRouteTypes {
     | '/analytics'
     | '/branch-ai'
     | '/campaign'
+    | '/channels'
     | '/conversations'
     | '/customers'
     | '/goals'
@@ -405,6 +417,7 @@ export interface RootRouteChildren {
   AnalyticsRoute: typeof AnalyticsRoute
   BranchAiRoute: typeof BranchAiRoute
   CampaignRoute: typeof CampaignRoute
+  ChannelsRoute: typeof ChannelsRoute
   ConversationsRoute: typeof ConversationsRoute
   CustomersRoute: typeof CustomersRoute
   GoalsRoute: typeof GoalsRoute
@@ -503,6 +516,13 @@ declare module '@tanstack/react-router' {
       path: '/conversations'
       fullPath: '/conversations'
       preLoaderRoute: typeof ConversationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/channels': {
+      id: '/channels'
+      path: '/channels'
+      fullPath: '/channels'
+      preLoaderRoute: typeof ChannelsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/campaign': {
@@ -661,6 +681,7 @@ const rootRouteChildren: RootRouteChildren = {
   AnalyticsRoute: AnalyticsRoute,
   BranchAiRoute: BranchAiRoute,
   CampaignRoute: CampaignRoute,
+  ChannelsRoute: ChannelsRoute,
   ConversationsRoute: ConversationsRoute,
   CustomersRoute: CustomersRoute,
   GoalsRoute: GoalsRoute,

@@ -20,12 +20,12 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   return <label className="block"><span className="block text-[11px] text-muted-foreground mb-1">{label}</span>{children}</label>;
 }
 
-export function CorpOutreachPage() {
+export function CorpOutreachPage({ payroll = false }: { payroll?: boolean }) {
   const { isAdmin } = useAuth();
   const { data: meta } = useMeta();
   const nav = useNavigate();
   const qc = useQueryClient();
-  const [flt, setFlt] = useState<AudienceFilters>({ product: "", channel: "zalo", min_score: 60 });
+  const [flt, setFlt] = useState<AudienceFilters>({ product: payroll ? "LUONG" : "", has_contact: payroll, channel: "zalo", min_score: payroll ? 0 : 60 });
   const [language, setLanguage] = useState("auto");
   const [framework, setFramework] = useState("consultative");
   const [aud, setAud] = useState<Audience | null>(null);
@@ -68,6 +68,7 @@ export function CorpOutreachPage() {
               {(meta?.products ?? []).map((p) => <option key={p.code} value={p.code}>{getLang() === "vi" ? p.vi : p.en}</option>)}
             </select>
           </Field>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!flt.has_contact} onChange={e => set("has_contact", e.target.checked)} />{t("Đã có đầu mối liên hệ", "Named contact available")}</label>
           <Field label={t("Phân khúc", "Segment")}><select className={`${inputCls} w-full`} value={flt.segment ?? ""} onChange={(e) => set("segment", e.target.value)}><option value="">{t("Tất cả", "All")}</option>{opts(meta?.segments)}</select></Field>
           <Field label={t("Loại hình", "Ownership")}><select className={`${inputCls} w-full`} value={flt.ownership ?? ""} onChange={(e) => set("ownership", e.target.value)}><option value="">{t("Tất cả", "All")}</option><option value="FDI">FDI</option><option value="Nội địa">{t("Nội địa", "Domestic")}</option></select></Field>
           <Field label={t("Quốc gia nhà đầu tư", "Investor country")}><select className={`${inputCls} w-full`} value={flt.country ?? ""} onChange={(e) => set("country", e.target.value)}><option value="">{t("Tất cả", "All")}</option>{opts(meta?.countries)}</select></Field>

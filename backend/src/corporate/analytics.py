@@ -10,7 +10,8 @@ from .models import CorpMessage, CorpOpportunity, CorpInteraction, CorpCampaignT
 from .catalog import PRODUCTS, STAGES
 from .access import is_admin
 from .router import _items
-from .outreach import _camp_row, _camp_scope, TARGET_STATUS
+from .outreach import _camp_row, TARGET_STATUS
+from .results import participating
 
 router = APIRouter(prefix="/api/corp", tags=["corporate-analytics"])
 
@@ -98,7 +99,7 @@ def analytics(user=Depends(current_user)):
                 act[r.date.strftime("%Y-%m")] += 1
         activity = [{"month": mo, "interactions": act[mo]} for mo in months]
 
-        camps = [_camp_row(db, cp) for cp in _camp_scope(db.query(CorpCampaign), user).order_by(CorpCampaign.id.desc()).limit(8)]
+        camps = [_camp_row(db, cp, user) for cp in participating(db.query(CorpCampaign), db, user).order_by(CorpCampaign.id.desc()).limit(8)]
 
         out = {
             "kpis": {
