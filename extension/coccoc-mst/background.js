@@ -90,7 +90,6 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
   let onProfile = false;
   let formClicks = 0;
   let retryAfter = 0;
-  let buttonMissingSince = 0;
   let verificationDeadline = 0;
   let waitingVerification = false;
 
@@ -105,9 +104,7 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
         const tab = await chrome.tabs.get(tabId);
         fillRegistry = tab.status === 'complete' && !tab.pendingUrl;
       }
-      const showSearchHint = (formClicks > 0 && Date.now() >= retryAfter && !fillRegistry) ||
-        (buttonMissingSince > 0 && Date.now() - buttonMissingSince >= 3000);
-      page = await chrome.tabs.sendMessage(tabId, { showSearchHint, kind: 'mst-inspect', code, useRegistry: useRegistry || followed, fillRegistry, checkResults: formClicks > 0 || buttonMissingSince > 0, deadline }, { frameId: 0 });
+      page = await chrome.tabs.sendMessage(tabId, { kind: 'mst-inspect', code, useRegistry: useRegistry || followed, fillRegistry, checkResults: Boolean(registryStep), deadline }, { frameId: 0 });
     } catch { /* Receiver becomes available when the top-level document commits. */ }
     if (Date.now() >= deadline) break;
     signal.throwIfAborted();
@@ -132,8 +129,6 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
     }
     if (page) {
       registryStep = page.registryStep || registryStep;
-      if (page.registryStep === 'missing_button') buttonMissingSince ||= Date.now();
-      if (page.registryStep === 'submitted') buttonMissingSince = 0;
       if (page.registryStep === 'submitted') {
         formClicks++;
         retryAfter = Date.now() + 6000;

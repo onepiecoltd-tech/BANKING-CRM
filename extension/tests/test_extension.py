@@ -46,7 +46,7 @@ def lookup(handler, name=NAME):
           postMessage({channel:'bankrm-crm', id, action:'mst-manual-search-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.13"
+        assert port and port["version"] == "1.1.14"
         return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, name])
     finally:
         ctx.close(); pw.stop()
@@ -278,7 +278,7 @@ def test_manual_click_when_registry_ignores_automatic_clicks():
               postMessage({channel:'bankrm-crm', id:'manual', action:'lookup', taxCode:mst, name}, location.origin);
             }""", [MST, NAME])
         source = opened.value
-        source.get_by_role("status").filter(has_text="bấm kính lúp").wait_for(timeout=25000)
+        source.get_by_role("status").filter(has_text="bấm kính lúp").wait_for(timeout=4000)
         source.get_by_role("button", name="Tìm kiếm").click()
         source.wait_for_url(f"https://masothue.com/{MST}-abc")
         assert page.evaluate("window.manualResult")["status"] == "matched"

@@ -56,7 +56,7 @@
     if (searchHint?.isConnected || Date.now() >= deadline) return;
     searchHint = document.createElement('p');
     searchHint.setAttribute('role', 'status');
-    searchHint.textContent = 'Craftbyte CRM đã điền MST và đang chờ kết quả. Bạn bấm kính lúp một lần trên trang này để tiếp tục. CRM sẽ tự đọc và đối chiếu hồ sơ khi kết quả hiện ra.';
+    searchHint.textContent = 'Craftbyte CRM đã điền MST. Nếu trang đứng yên, bấm kính lúp bên phải ô MST. CRM sẽ tự đọc và đối chiếu hồ sơ khi hiện kết quả.';
     searchHint.style.cssText = 'position:fixed;bottom:20px;left:20px;max-width:440px;z-index:9999;padding:14px 18px;border:1px solid #44c2f4;border-radius:8px;background:#172333;color:white;font:15px/1.5 system-ui;pointer-events:none';
     document.body.append(searchHint);
     const hint = searchHint;
@@ -109,6 +109,7 @@
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, code);
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
+      showSearchHint(deadline);
       return 'filled';
     }
     const form = input.form;
@@ -138,7 +139,6 @@
       if (path === '/') {
         if (msg.checkResults) page.link = resultLink(msg.code);
         if (page.link) searchHint?.remove();
-        else if (msg.showSearchHint && preparedInput?.value === msg.code) showSearchHint(msg.deadline);
         if (!page.link && msg.fillRegistry) page.registryStep = searchRegistry(msg.code, msg.deadline);
       }
       if (/^\/search\/?$/i.test(path)) {
