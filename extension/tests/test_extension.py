@@ -285,3 +285,33 @@ def test_manual_click_when_registry_ignores_automatic_clicks():
     finally:
         ctx.close()
         pw.stop()
+
+
+def test_coccoc_registry_magnifier_inside_submit_button():
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, f"""<form action="/Search/" target="_self">
+              <div class="input-group">
+                <input name="q" placeholder="Nhập mã số thuế, CMND, tên công ty" required>
+                <div class="input-group-addon search-categories">Tìm tự động</div>
+                <div class="input-group-btn">
+                  <button type="submit" class="btn btn-secondary btn-search-submit">
+                    <i style="display:inline-block;width:24px;height:24px" class="ec ec-search"></i>
+                  </button>
+                </div>
+              </div>
+            </form><script>
+              document.querySelector('form').addEventListener('click', event => {{
+                event.preventDefault();
+                if (event.target.matches('i.ec-search') && event.currentTarget.elements.q.value === '{MST}') {{
+                  location.href = '/{MST}-abc?r=fixture';
+                }}
+              }});
+            </script>"""
+        return base(url)
+    result = lookup(route)
+    assert result["status"] == "matched"
+    assert result["taxCode"] == MST

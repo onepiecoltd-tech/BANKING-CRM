@@ -79,7 +79,9 @@
       ['', '_self'].includes((el.getAttribute('formtarget') || '').toLowerCase()) &&
       (!el.matches('a[href]') || ['', '_self'].includes(el.target) &&
         (el.origin === location.origin || /^javascript:void\(0\);?$/i.test(el.getAttribute('href').trim()))));
-    const icon = '.fa-search,.fa-magnifying-glass,.icon-search,.bi-search,.ti-search,.lucide-search,[data-icon="search"],[data-icon="magnifying-glass"],use[href$="#search"]';
+    const registrySubmit = buttons.find(el => el.matches('button.btn-search-submit[type="submit"]'));
+    if (registrySubmit) return registrySubmit;
+    const icon = '.ec-search,.fa-search,.fa-magnifying-glass,.icon-search,.bi-search,.ti-search,.lucide-search,[data-icon="search"],[data-icon="magnifying-glass"],use[href$="#search"]';
     const identified = buttons.find(el => el.matches('.btn-search-submit,#btn-search-submit,.btn-search') ||
       el.matches(icon) || el.querySelector(icon));
     if (identified) return identified;
@@ -118,7 +120,10 @@
         !['', '_self'].includes(form.target.toLowerCase()))) return 'filled';
     const search = findSearchButton(input);
     if (!search) return 'missing_button';
-    search.click();
+    // Use the visible icon inside the site's specific submit button. Its click
+    // bubbles to the button and form, including any handler attached to the icon.
+    const icon = search.matches('button.btn-search-submit[type="submit"]') && search.querySelector('i.ec-search');
+    (visible(icon) ? icon : search).click();
     return 'submitted';
   }
 

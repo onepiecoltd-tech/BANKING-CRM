@@ -11,3 +11,5 @@ MST phải trùng hoàn toàn. Tên được chuẩn hóa dấu tiếng Việt, 
 Nếu trang chủ vẫn đứng yên 6 giây sau khi bấm kính lúp, tiện ích kiểm tra kết quả ngay trong trang và trạng thái tải trước khi thử bấm thêm một lần.
 
 Tiện ích hiện hướng dẫn ngay khi điền MST để có thể bấm kính lúp trực tiếp nếu trang đứng yên. Tiện ích tiếp tục theo dõi kết quả trong cùng lượt tra và tự trả hồ sơ khớp về CRM.
+
+Tiện ích ưu tiên đúng nút gửi có biểu tượng kính lúp của Mã Số Thuế, kích hoạt biểu tượng trong nút và tự đọc hồ sơ khi trang trả kết quả.
