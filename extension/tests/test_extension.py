@@ -16,7 +16,7 @@ PROFILE = f"""<html><body><h1>{{mst}} - {LEGAL_NAME}</h1><table class="table-tax
 CRM = "<html><body>CRM</body></html>"
 LOOKUP_JS = """([mst,name]) => new Promise(res => {
   const id = 'x' + Math.random();
-  const timeout = setTimeout(() => res({status:'test_timeout'}), 36000);
+  const timeout = setTimeout(() => res({status:'test_timeout'}), 68000);
   addEventListener('message', e => { if (e.data?.channel === 'bankrm-ext' && e.data.type === 'response' && e.data.id === id) { clearTimeout(timeout); res(e.data.result); } });
   postMessage({channel: 'bankrm-crm', id, action: 'lookup', taxCode: mst, name}, location.origin);
 })"""
@@ -43,10 +43,10 @@ def lookup(handler):
         port = page.evaluate('''() => new Promise(resolve => {
           const id = 'connect';
           addEventListener('message', e => { if (e.data?.id === id && e.data.type === 'response') resolve(e.data.result); });
-          postMessage({channel:'bankrm-crm', id, action:'mst-status-connect'}, location.origin);
+          postMessage({channel:'bankrm-crm', id, action:'mst-60s-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.5"
+        assert port and port["version"] == "1.1.7"
         return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, NAME])
     finally:
         ctx.close(); pw.stop()
@@ -58,7 +58,7 @@ def base(url):
     if u.hostname == "127.0.0.1":
         return 200, CRM
     if u.hostname == "coccoc.com" and u.path == "/search":
-        assert parse_qs(u.query)["query"] == [f"{MST} masothue"]
+        assert parse_qs(u.query)["query"] == [MST]
         return 200, f'<a href="https://masothue.com/{MST}-abc">Kết quả</a>'
     assert u.hostname == "masothue.com" and u.path == f"/{MST}-abc", url
     return 200, PROFILE.format(mst=MST)
@@ -133,16 +133,10 @@ def test_wrong_table_mst_rejected():
         if urlsplit(url).hostname == "masothue.com":
             return 200, PROFILE.format(mst="9999999999")
         return base(url)
-    assert lookup(route)["status"] == "error"
-
-
-def test_wait_for_manual_verification():
-    def route(url):
-        status, html = base(url)
-        if urlsplit(url).hostname == "coccoc.com":
-            return status, '<title>Just a moment</title>' + html + '<script>setTimeout(()=>document.title="Tìm kiếm",1200)</script>'
-        return status, html
-    assert lookup(route)["status"] == "matched"
+    start = time.monotonic()
+    result = lookup(route)
+    assert result["status"] == "error" and "60 giây" in result["message"]
+    assert 58 <= time.monotonic() - start <= 70
 
 
 def test_blocked_stops():
@@ -153,7 +147,7 @@ def test_blocked_stops():
     assert lookup(route)["status"] == "blocked"
 
 
-def test_verification_timeout():
+def test_verification_stops_the_lookup():
     opened = []
     def route(url):
         if urlsplit(url).hostname == "coccoc.com":
@@ -161,5 +155,5 @@ def test_verification_timeout():
             return 200, "<title>Just a moment</title><body>Verify you are human</body>"
         return base(url)
     result = lookup(route)
-    assert result["status"] == "blocked" and "30 giây" in result["message"]
-    assert len(opened) == 1 and 28 <= time.monotonic() - opened[0] <= 34
+    assert result["status"] == "blocked" and "xác minh" in result["message"]
+    assert len(opened) == 1 and time.monotonic() - opened[0] < 10

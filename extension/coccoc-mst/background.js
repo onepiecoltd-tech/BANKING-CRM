@@ -1,6 +1,6 @@
 // One visible browser tab per lookup queue. Only read corporate data on masothue.com.
 importScripts('source-rules.js');
-const LOOKUP_MS = 30_000;
+const LOOKUP_MS = 60_000;
 const PACE_MS = 5000;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const signals = new Map();
@@ -22,7 +22,7 @@ async function openSearch(code, deadline) {
   if (tabId != null) {
     try { tab = await chrome.tabs.get(tabId); } catch { /* Previous tab was closed. */ }
   }
-  if (Date.now() >= deadline) throw new Error('Đã hết thời gian chờ 30 giây.');
+  if (Date.now() >= deadline) throw new Error('Đã hết thời gian chờ 60 giây.');
   const previous = tab?.pendingUrl || tab?.url;
   if (mstSources.isSearch(previous) || mstSources.isRegistry(previous)) {
     await chrome.tabs.update(tabId, { url, active: true });
@@ -50,11 +50,12 @@ async function lookup(code, name, deadline) {
   let searched = false;
   let useRegistry = false;
   let readySince = 0;
+  let candidate = null;
+  let candidateReads = 0;
   let followed = false;
   let registryStep;
   let onProfile = false;
 
-  let verifying = false;
   let previous = '';
   let reads = 0;
   while (Date.now() < deadline) {
@@ -72,17 +73,24 @@ async function lookup(code, name, deadline) {
     }
     if (page) {
       registryStep = page.registryStep || registryStep;
-      verifying = page.state === 'verification';
-      if (verifying) readySince = 0;
+      if (page.state === 'verification') {
+        return { status: 'blocked', message: 'Trang nguồn yêu cầu xác minh. Lượt tra đã dừng. Hãy xác minh trực tiếp trong tab nguồn, rồi mới thử lại.' };
+      }
       const onSearch = mstSources.isRequestedSearch(page.href, code);
       const onRegistry = mstSources.isRegistry(page.href);
       if (page.state === 'ready' && !followed && onSearch && !useRegistry) {
         searched = true;
         const link = mstSources.profileURL(page.link, code);
         if (link) {
-          followed = true;
-          await chrome.tabs.update(tabId, { url: link });
+          candidateReads = candidate === link ? candidateReads + 1 : 1;
+          candidate = link;
+          if (candidateReads >= 4) {
+            followed = true;
+            await chrome.tabs.update(tabId, { url: link });
+          }
         } else {
+          candidate = null;
+          candidateReads = 0;
           readySince ||= Date.now();
           if (page.empty || Date.now() - readySince >= (page.hasResults ? 1500 : 4500)) {
             useRegistry = true;
@@ -97,7 +105,7 @@ async function lookup(code, name, deadline) {
           const stamp = JSON.stringify(fields);
           reads = previous === stamp ? reads + 1 : 1;
           previous = stamp;
-          if (reads >= 3) return sameName(name, p.name)
+          if (reads >= 4) return sameName(name, p.name)
             ? { ...p, status: 'matched', message: 'Khớp MST' }
             : { status: 'not_found', message: 'Tên doanh nghiệp trong hồ sơ masothue.com chưa khớp CRM.' };
         } else { reads = 0; }
@@ -116,20 +124,19 @@ async function lookup(code, name, deadline) {
     }
     await sleep(Math.max(0, Math.min(500, deadline - Date.now())));
   }
-  if (verifying) return { status: 'blocked', message: 'Đã hết 30 giây chờ xác minh. Hãy hoàn tất xác minh trong tab tra cứu rồi thử lại.' };
-  if (!searched && !useRegistry) return { status: 'error', message: 'CRM chưa đọc được trang tìm kiếm Cốc Cốc trong 30 giây. Kiểm tra quyền truy cập coccoc.com của tiện ích.' };
+  if (!searched && !useRegistry) return { status: 'error', message: 'CRM chưa đọc được trang tìm kiếm Cốc Cốc trong 60 giây. Kiểm tra quyền truy cập coccoc.com của tiện ích.' };
   const http = signals.get(tabId);
   if ([403, 429, 503].includes(http)) return { status: 'blocked', message: `Trang nguồn trả HTTP ${http}. Đã dừng lượt tra.` };
   const message = onProfile
-    ? 'Đã mở hồ sơ nhưng chưa đọc được bảng có đúng MST trong 30 giây.'
+    ? 'Đã mở hồ sơ nhưng chưa đọc được bảng có đúng MST trong 60 giây.'
     : followed
-      ? 'Đã chọn liên kết đúng MST nhưng tab hồ sơ không phản hồi trong 30 giây.'
+      ? 'Đã chọn liên kết đúng MST nhưng tab hồ sơ không phản hồi trong 60 giây.'
       : ({
           missing: 'Trang Mã Số Thuế chưa cung cấp ô tìm MST mà tiện ích đọc được.',
           filled: 'Đã điền MST nhưng biểu mẫu Mã Số Thuế chưa sẵn sàng để gửi.',
-          submitted: 'Đã gửi ô tìm MST nhưng trang chưa trả hồ sơ đúng mã trong 30 giây.',
+          submitted: 'Đã gửi ô tìm MST nhưng trang chưa trả hồ sơ đúng mã trong 60 giây.',
           results: 'Mã Số Thuế đã trả danh sách nhưng chưa thấy hồ sơ khớp MST.',
-        })[registryStep] || 'Không đọc được tab masothue.com trong 30 giây. Kiểm tra quyền truy cập trang của tiện ích.';
+        })[registryStep] || 'Không đọc được tab masothue.com trong 60 giây. Kiểm tra quyền truy cập trang của tiện ích.';
   return { status: 'error', message };
 }
 
@@ -148,12 +155,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, send) => {
     clearTimeout(timer);
     send(result);
   }
-  const timer = setTimeout(() => reply({ status: 'error', message: 'Tab tra cứu chưa phản hồi sau 30 giây.' }),
+  const timer = setTimeout(() => reply({ status: 'error', message: 'Tab tra cứu chưa phản hồi sau 60 giây.' }),
     Math.max(0, expires - Date.now()));
   const step = chain.then(async () => {
     const wait = lastDone + PACE_MS - Date.now();
     if (wait > 0) await sleep(Math.min(wait, Math.max(0, deadline - Date.now())));
-    if (Date.now() >= deadline) return { status: 'error', message: 'Lượt tra đã hết hạn 30 giây khi chờ trong hàng đợi.' };
+    if (Date.now() >= deadline) return { status: 'error', message: 'Lượt tra đã hết hạn 60 giây khi chờ trong hàng đợi.' };
     try { return await lookup(String(msg.taxCode || '').trim(), msg.name || '', deadline); }
     finally { lastDone = Date.now(); }
   });
