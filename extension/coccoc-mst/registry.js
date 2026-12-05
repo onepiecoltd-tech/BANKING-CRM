@@ -51,9 +51,34 @@
   }
 
   let preparedInput;
-  let formSubmitted = false;
+  function findSearchButton(input) {
+    const form = input.form;
+    const scope = form || input.closest('[role="search"], .input-group, .search-form');
+    if (!scope) return null;
+    const controls = [...scope.querySelectorAll(
+      'button,input[type="image"],input[type="submit"],[role="button"],a,.btn-search-submit,#btn-search-submit,.input-group-text,.input-group-addon'
+    )];
+    if (form) controls.push(...[...form.elements].filter(el => el.matches('button,input[type="submit"],input[type="image"]')));
+    const buttons = [...new Set(controls)].filter(el =>
+      el !== input && typeof el.click === 'function' && visible(el) &&
+      (!el.form || el.form === form) &&
+      !el.matches(':disabled,[aria-disabled="true"],[aria-haspopup],.dropdown-toggle,[data-toggle="dropdown"],[data-bs-toggle="dropdown"]') &&
+      (!el.hasAttribute('formaction') || new URL(el.formAction, location.href).origin === location.origin) &&
+      ['', '_self'].includes((el.getAttribute('formtarget') || '').toLowerCase()) &&
+      (!el.matches('a[href]') || ['', '_self'].includes(el.target) &&
+        (el.origin === location.origin || /^javascript:void\(0\);?$/i.test(el.getAttribute('href').trim()))));
+    const icon = '.fa-search,.fa-magnifying-glass,.icon-search,.bi-search,.ti-search,.lucide-search,[data-icon="search"],[data-icon="magnifying-glass"],use[href$="#search"]';
+    const search = buttons.find(el => el.matches('.btn-search-submit,#btn-search-submit,.btn-search') ||
+      el.matches(icon) || el.querySelector(icon) ||
+      /tìm kiếm|tra cứu|search/i.test([el.title, el.getAttribute('aria-label'), el.innerText, el.value].join(' ')));
+    if (search) return search;
+    const submit = buttons.find(el => el.type === 'submit' || el.type === 'image');
+    if (submit) return submit;
+    const iconButtons = buttons.filter(el => el.matches('button,[role="button"],a.btn,.input-group-text,.input-group-addon') &&
+      !clean(el.textContent) && el.querySelector('svg,i'));
+    return iconButtons.length === 1 ? iconButtons[0] : null;
+  }
   function searchRegistry(code, deadline) {
-    if (formSubmitted) return 'submitted';
     if (Date.now() >= deadline) return 'missing';
     const input = [...document.querySelectorAll('input[name="q"], input[placeholder]')].find(el => {
       if (!['text', 'search', 'tel'].includes(el.type) || !visible(el) || el.disabled || el.readOnly) return false;
@@ -73,17 +98,11 @@
       return 'filled';
     }
     const form = input.form;
-    const scope = form || input.closest('.input-group, [role="search"]');
-    if (!scope || document.readyState === 'loading') return 'filled';
+    if (document.readyState === 'loading') return 'filled';
     if (form && (new URL(form.action, location.href).origin !== location.origin ||
         !['', '_self'].includes(form.target.toLowerCase()))) return 'filled';
-    const buttons = [...scope.querySelectorAll('button, input[type="image"], input[type="submit"], [role="button"]')]
-      .filter(el => visible(el) && !el.matches(':disabled') && !el.hasAttribute('formaction') && !el.hasAttribute('formtarget'));
-    const search = buttons.find(el => el.querySelector('.fa-search, .fa-magnifying-glass, [data-icon="search"], [data-icon="magnifying-glass"]') ||
-      /tìm kiếm|tra cứu|search/i.test([el.title, el.getAttribute('aria-label'), el.innerText, el.value].join(' '))) ||
-      buttons.find(el => el.type === 'submit' || el.type === 'image');
-    if (!search) return 'filled';
-    formSubmitted = true;
+    const search = findSearchButton(input);
+    if (!search) return 'missing_button';
     search.click();
     return 'submitted';
   }
@@ -102,7 +121,10 @@
       page.profile = window.__plh_mst.profile({ taxCode: msg.code });
     } else if (state === 'ready' && msg.useRegistry && mstSources.isRegistry(href)) {
       const path = location.pathname;
-      if (path === '/' && msg.fillRegistry) page.registryStep = searchRegistry(msg.code, msg.deadline);
+      if (path === '/') {
+        if (msg.checkResults) page.link = resultLink(msg.code);
+        if (!page.link && msg.fillRegistry) page.registryStep = searchRegistry(msg.code, msg.deadline);
+      }
       if (/^\/search\/?$/i.test(path)) {
         page.registryStep = 'results';
         page.link = resultLink(msg.code);
