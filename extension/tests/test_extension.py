@@ -43,10 +43,10 @@ def lookup(handler):
         port = page.evaluate('''() => new Promise(resolve => {
           const id = 'connect';
           addEventListener('message', e => { if (e.data?.id === id && e.data.type === 'response') resolve(e.data.result); });
-          postMessage({channel:'bankrm-crm', id, action:'mst-profile-connect'}, location.origin);
+          postMessage({channel:'bankrm-crm', id, action:'mst-profile-retry-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.9"
+        assert port and port["version"] == "1.1.10"
         return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, NAME])
     finally:
         ctx.close(); pw.stop()
@@ -207,3 +207,21 @@ def test_click_search_icon_and_read_visible_registry_fields():
     assert result["businessType"] == "Công ty TNHH"
     assert result["fields"]["Địa chỉ Thuế"] == "Địa chỉ đăng ký thuế"
     assert result["operatingStatus"] == "Đang hoạt động"
+
+
+def test_stale_search_link_recovers_via_registry():
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, f'<a href="https://masothue.com/{MST}-old">Hồ sơ cũ</a>'
+        if u.path == f"/{MST}-old":
+            return 404, "Không tìm thấy trang"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, registry_form()
+        if u.path == "/Search/":
+            assert parse_qs(u.query)["q"] == [MST]
+            return 200, f'<a href="/{MST}-abc">Hồ sơ mới</a>'
+        return base(url)
+
+    result = lookup(route)
+    assert result["status"] == "matched" and result["sourceURL"].endswith(f"/{MST}-abc")

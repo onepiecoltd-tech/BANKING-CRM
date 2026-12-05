@@ -6,8 +6,8 @@ const PACE_MS = 5000;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const signals = new Map();
 const urls = ['https://coccoc.com/search*', 'https://www.coccoc.com/search*', 'https://masothue.com/*', 'https://www.masothue.com/*'];
-chrome.webRequest.onCompleted.addListener(({ tabId, statusCode }) => {
-  signals.set(tabId, statusCode);
+chrome.webRequest.onCompleted.addListener(({ tabId, statusCode, url }) => {
+  signals.set(tabId, { statusCode, url });
 }, { urls, types: ['main_frame'] });
 chrome.webRequest.onBeforeRequest.addListener(({ tabId }) => signals.delete(tabId), { urls, types: ['main_frame'] });
 chrome.tabs.onRemoved.addListener(id => signals.delete(id));
@@ -48,10 +48,11 @@ const norm = value => String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '
   .replace(/[đĐ]/g, 'd').toLowerCase()
   .replace(/[^a-z0-9]+/g, ' ').trim()
   .replace(/^(?:cong ty|cty) (?:trach nhiem huu han|tnhh)\b/, 'cong ty tnhh')
+  .replace(/^(?:cong ty|cty) (?:co phan|cp)\b/, 'cong ty co phan')
   .replace(/[^a-z0-9]/g, '');
 const sameName = (a, b) => {
   const left = norm(a), right = norm(b);
-  return Boolean(left && right && (left.includes(right) || right.includes(left)));
+  return Boolean(left && right && left === right);
 };
 
 
@@ -67,6 +68,7 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
   let candidateReads = 0;
   let followed = false;
   let registryStep;
+  let staleProfile;
   let onProfile = false;
   let formDispatched = false;
   let verificationDeadline = 0;
@@ -82,12 +84,24 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
     } catch { /* Receiver becomes available when the top-level document commits. */ }
     if (Date.now() >= deadline) break;
     signal.throwIfAborted();
-    const http = signals.get(tabId);
+    const response = signals.get(tabId);
+    const http = response && page && new URL(response.url).href.split('#')[0] === page.href.split('#')[0]
+      ? response.statusCode : undefined;
+    if (staleProfile && page?.href === staleProfile) {
+      await sleep(250);
+      continue;
+    }
+    if (page) staleProfile = null;
     if (http === 429 || page?.state === 'blocked' || (page && [403, 503].includes(http) && page.state !== 'verification')) {
       return { status: 'blocked', message: http ? `Trang tra cứu đã từ chối truy cập (HTTP ${http}). Đã dừng lượt tra.` : 'Trang tra cứu đã từ chối truy cập. Đã dừng lượt tra.' };
     }
-    if (followed && (http === 404 || http === 410) && page && mstSources.isRegistry(page.href)) {
-      return { status: 'not_found', message: 'Masothue.com không có hồ sơ tại địa chỉ đã mở cho MST này.' };
+    if ([404, 410].includes(http) && mstSources.profileURL(page.href, code)) {
+      if (useRegistry) return { status: 'error', message: 'Liên kết hồ sơ do Mã Số Thuế trả về không mở được.' };
+      staleProfile = page.href;
+      useRegistry = true;
+      followed = false;
+      await chrome.tabs.update(tabId, { url: 'https://masothue.com/' });
+      continue;
     }
     if (page) {
       registryStep = page.registryStep || registryStep;
@@ -155,7 +169,7 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
   }
   if (waitingVerification) return { status: 'blocked', message: 'Đã hết 30 giây chờ xác minh. Hãy hoàn tất xác minh trong tab nguồn rồi thử lại.' };
   if (!searched && !useRegistry) return { status: 'error', message: 'CRM chưa đọc được trang tìm kiếm Cốc Cốc trong 90 giây. Kiểm tra quyền truy cập coccoc.com của tiện ích.' };
-  const http = signals.get(tabId);
+  const http = signals.get(tabId)?.statusCode;
   if ([403, 429, 503].includes(http)) return { status: 'blocked', message: `Trang nguồn trả HTTP ${http}. Đã dừng lượt tra.` };
   const message = onProfile
     ? 'Đã mở hồ sơ nhưng chưa đọc được bảng có đúng MST trong 90 giây.'

@@ -95,6 +95,7 @@ export function CustomerDrawer({ id, onClose, lookup }: { lookup: CustomerLookup
           </Modal>
         )}
 
+        {lookup.message && <div role="status" className="mx-6 mt-4 rounded-lg border p-3 text-sm"><strong>{t("Tiến độ tra cứu danh sách", "Lookup queue")}</strong><p>{lookup.message}</p></div>}
         <div className="px-6 pt-3 flex gap-1 border-b border-border overflow-x-auto">
           {tabs.map(([k, label]) => (
             <button key={k} onClick={() => setTab(k)} className={`px-3 py-2 text-xs font-medium whitespace-nowrap border-b-2 transition ${tab === k ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
@@ -126,8 +127,8 @@ function MstLookup({ id, lookup }: { id: string; lookup: CustomerLookup }) {
   return (
     <div className="text-right">
       <Btn onClick={() => lookup.start(id)} disabled={lookup.running}>{t("Tra cứu theo MST", "Look up by tax code")}</Btn>
-      {lookup.message && <p role="status" className="text-xs mt-1 max-w-[340px]">{lookup.message}</p>}
-      {lookup.needsExtension && <a href={MST_PACKAGE} download className="underline text-xs">{t("Tải tiện ích 1.1.9", "Download extension 1.1.9")}</a>}
+
+      {lookup.needsExtension && <a href={MST_PACKAGE} download className="underline text-xs">{t("Tải tiện ích 1.1.10", "Download extension 1.1.10")}</a>}
       {r && r.status !== "none" && (
         <div className="text-[11px] text-muted-foreground mt-1 max-w-[340px] ml-auto">
           {r.status === "matched" ? (
@@ -145,7 +146,7 @@ function MstLookup({ id, lookup }: { id: string; lookup: CustomerLookup }) {
               {r.source_url && <a href={r.source_url} target="_blank" rel="noreferrer" className="underline">{t("Nguồn", "Source")}</a>}
               {r.checked_at ? ` · ${fmtDate(r.checked_at)}` : ""}
             </>
-          ) : <span className={r.status === "blocked" ? "text-destructive" : ""}>{r.message}</span>}
+          ) : <span>{t("Lần tra đã ghi nhận", "Recorded lookup")} · {r.checked_at && fmtDate(r.checked_at)} · <span className={r.status === "blocked" ? "text-destructive" : ""}>{r.message}</span></span>}
         </div>
       )}
     </div>
