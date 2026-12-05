@@ -25,6 +25,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 // ── Types ────────────────────────────────────────────────────────────────────
 
 export interface ApiCustomer {
+  director_sources?: { company_name: string; tax_code: string; mobile: string; source_url: string }[];
   revision?:string; owner_id?:number|null; owner_name?:string|null;
   customer_id: string;
   name: string;

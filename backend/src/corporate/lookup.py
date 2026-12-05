@@ -22,6 +22,7 @@ from src.accounts.service import audit
 from src.database import Base, SessionLocal, engine
 from .access import get_customer_or_403, visible_ids, rm_filter
 from .models import CorpCustomer
+from .director_leads import import_director
 
 router = APIRouter(prefix="/api/corp/lookup", tags=["corporate-lookup"])
 
@@ -194,6 +195,7 @@ def last_result(cid: str, user=Depends(current_user)):
 def save_result(cid: str, body: ResultIn, request: Request, user=Depends(current_user)):
     db = SessionLocal()
     try:
+        db.execute(text("BEGIN IMMEDIATE"))
         c = get_customer_or_403(db, user, cid)
         if body.only_missing and _clean(c.contact_name):
             return {"status": "skipped", "filled": []}
@@ -212,6 +214,7 @@ def save_result(cid: str, body: ResultIn, request: Request, user=Depends(current
                 raise HTTPException(409, "Hồ sơ vừa thay đổi. Vui lòng tải lại và tra cứu lại.")
         row = db.get(CorpLookup, cid) or CorpLookup(customer_id=cid, tax_code=c.tax_code or "")
         if res["status"] != "matched" and row.tax_code == _clean(c.tax_code) and row.source_url:
+            db.rollback()
             audit(user, "customer.lookup", "customer", cid, res["status"], client_ip(request))
             return {**res, "filled": []}
         if row.tax_code != _clean(c.tax_code):
@@ -223,6 +226,8 @@ def save_result(cid: str, body: ResultIn, request: Request, user=Depends(current
             row.representative, row.address = res["representative"], res["address"]
             row.operating_status, row.phone, row.source_url = res["operating_status"], res["phone"], res["source_url"]
         db.merge(row)
+        if res["status"] == "matched":
+            import_director(db, user, c, res)
         res["filled"] = list(changes)
         db.commit()
         audit(user, "customer.lookup", "customer", cid, f"{res['status']} {','.join(res['filled'])}"[:300], client_ip(request))

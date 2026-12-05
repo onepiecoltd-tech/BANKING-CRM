@@ -174,7 +174,10 @@ def get_customer(customer_id: str, user=Depends(current_user), db=Depends(get_db
     if not row:
         raise HTTPException(404,"Không tìm thấy khách hàng")
     c,name,uid=row
-    return _customer_to_dict(c) | {"owner_name":name,"owner_id":uid,"revision":revision_digest(person_fields(c)),
+    from src.corporate.director_leads import DirectorSource
+    sources = db.query(DirectorSource).filter_by(retail_id=c.customer_id).order_by(DirectorSource.company_name).all()
+    return {"director_sources": [{"company_name": source.company_name, "tax_code": source.tax_code,
+                                "mobile": source.mobile, "source_url": source.source_url} for source in sources]} | _customer_to_dict(c) | {"owner_name":name,"owner_id":uid,"revision":revision_digest(person_fields(c)),
                                   "created_at":c.created_at.isoformat() if c.created_at else None}
 
 
@@ -368,7 +371,7 @@ def outreach_draft(body: DraftRequest):
 
 
 @app.get("/api/outreach/phone/{customer_id}")
-def get_customer_phone(customer_id: str):
+def get_customer_phone(customer_id: str, _=Depends(require_retail_customer)):
     """Look up a customer's mobile number from the IdentityGraph."""
     session = SessionLocal()
     try:
