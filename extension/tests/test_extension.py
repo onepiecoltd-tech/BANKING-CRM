@@ -37,17 +37,17 @@ def session(handler):
     return pw, ctx, page
 
 
-def lookup(handler):
+def lookup(handler, name=NAME):
     pw, ctx, page = session(handler)
     try:
         port = page.evaluate('''() => new Promise(resolve => {
           const id = 'connect';
           addEventListener('message', e => { if (e.data?.id === id && e.data.type === 'response') resolve(e.data.result); });
-          postMessage({channel:'bankrm-crm', id, action:'mst-profile-retry-connect'}, location.origin);
+          postMessage({channel:'bankrm-crm', id, action:'mst-name80-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.10"
-        return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, NAME])
+        assert port and port["version"] == "1.1.11"
+        return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, name])
     finally:
         ctx.close(); pw.stop()
 
@@ -225,3 +225,11 @@ def test_stale_search_link_recovers_via_registry():
 
     result = lookup(route)
     assert result["status"] == "matched" and result["sourceURL"].endswith(f"/{MST}-abc")
+
+def test_abbreviations_and_approximate_company_name():
+    def route(url):
+        status, html = base(url)
+        return status, html.replace(LEGAL_NAME, "CÔNG TY CỔ PHẦN 28 HƯNG PHÚ")
+    assert lookup(route, "CTY CP 28 HUNG PHU")["status"] == "matched"
+    assert lookup(route, "CTY CP 28 HUNG PHUC")["status"] == "matched"
+    assert lookup(route, "CTY CP HOA BINH")["status"] == "not_found"
