@@ -12,6 +12,17 @@ chrome.webRequest.onCompleted.addListener(({ tabId, statusCode }) => {
 chrome.webRequest.onBeforeRequest.addListener(({ tabId }) => signals.delete(tabId), { urls, types: ['main_frame'] });
 chrome.tabs.onRemoved.addListener(id => signals.delete(id));
 
+const activeRequests = new Map();
+function cancelTab(id) {
+  for (const request of activeRequests.values()) {
+    if (request.tabId === id) request.controller.abort();
+  }
+}
+chrome.tabs.onRemoved.addListener(cancelTab);
+chrome.tabs.onUpdated.addListener((id, change) => {
+  if (change.status === 'loading') cancelTab(id);
+});
+
 let tabId = null;
 let chain = Promise.resolve();
 let lastDone = 0;
@@ -44,8 +55,9 @@ const sameName = (a, b) => {
 };
 
 
-async function lookup(code, name, deadline, hardDeadline) {
+async function lookup(code, name, deadline, hardDeadline, signal) {
   if (!mstSources.taxPattern.test(code)) return { status: 'error', message: 'MST không hợp lệ.' };
+  signal.throwIfAborted();
   await openSearch(code, deadline);
   const searchCutoff = Date.now() + 8000;
   let searched = false;
@@ -63,11 +75,13 @@ async function lookup(code, name, deadline, hardDeadline) {
   let previous = '';
   let reads = 0;
   while (Date.now() < deadline && (!waitingVerification || Date.now() < verificationDeadline)) {
+    signal.throwIfAborted();
     let page;
     try {
       page = await chrome.tabs.sendMessage(tabId, { kind: 'mst-inspect', code, useRegistry: useRegistry || followed, fillRegistry: !formDispatched, deadline }, { frameId: 0 });
     } catch { /* Receiver becomes available when the top-level document commits. */ }
     if (Date.now() >= deadline) break;
+    signal.throwIfAborted();
     const http = signals.get(tabId);
     if (http === 429 || page?.state === 'blocked' || (page && [403, 503].includes(http) && page.state !== 'verification')) {
       return { status: 'blocked', message: http ? `Trang tra cứu đã từ chối truy cập (HTTP ${http}). Đã dừng lượt tra.` : 'Trang tra cứu đã từ chối truy cập. Đã dừng lượt tra.' };
@@ -110,7 +124,7 @@ async function lookup(code, name, deadline, hardDeadline) {
             await chrome.tabs.update(tabId, { url: 'https://masothue.com/' });
           }
         }
-      } else if (page.state === 'ready' && onRegistry && mstSources.profileURL(page.href, code) && (followed || useRegistry)) {
+      } else if (page.state === 'ready' && onRegistry && mstSources.profileURL(page.href, code)) {
         onProfile = true;
         const p = page.profile;
         if (p?.taxCode === code && mstSources.profileURL(p.sourceURL, code)) {
@@ -156,10 +170,18 @@ async function lookup(code, name, deadline, hardDeadline) {
   return { status: 'error', message };
 }
 
-chrome.runtime.onMessage.addListener((msg, _sender, send) => {
+chrome.runtime.onMessage.addListener((msg, sender, send) => {
   if (msg?.kind !== 'bankrm') return;
   if (msg.action === 'ping') { send({ ok: true, version: chrome.runtime.getManifest().version }); return; }
+  const key = sender.tab?.id + '/' + (msg.requestId || '');
+  if (msg.action === 'cancel') {
+    activeRequests.get(key)?.controller.abort();
+    send({ ok: true });
+    return;
+  }
   if (msg.action !== 'lookup') return;
+  const controller = new AbortController();
+  activeRequests.set(key, { tabId: sender.tab?.id, controller });
   const started = Date.now();
   const localDeadline = started + LOOKUP_MS + VERIFY_MS;
   // Allow the worker's final status to reach the CRM before its own timeout.
@@ -179,10 +201,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, send) => {
     const wait = lastDone + PACE_MS - Date.now();
     if (wait > 0) await sleep(Math.min(wait, Math.max(0, deadline - Date.now())));
     if (Date.now() >= deadline) return { status: 'error', message: 'Lượt tra đã hết hạn 90 giây khi chờ trong hàng đợi.' };
-    try { return await lookup(String(msg.taxCode || '').trim(), msg.name || '', deadline, hardDeadline); }
+    try { return await lookup(String(msg.taxCode || '').trim(), msg.name || '', deadline, hardDeadline, controller.signal); }
     finally { lastDone = Date.now(); }
   });
-  chain = step.catch(() => {});
+  chain = step.catch(() => {}).finally(() => {
+    if (activeRequests.get(key)?.controller === controller) activeRequests.delete(key);
+  });
   step.then(reply, error => reply({ status: 'error', message: String(error?.message || error) }));
   return true;
 });

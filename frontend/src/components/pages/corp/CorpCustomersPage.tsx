@@ -8,14 +8,15 @@ import { PageHeader, ErrBox, TierBadge, FlagBadge, Pill, FLAG_LABEL, useMeta, pr
 import { useAuth } from "@/lib/auth";
 import { NO_RM, corpX } from "@/lib/corpApiExt";
 import { AssignDialog, type AssignSelection } from "./AssignDialog";
-import { CustomerLookupBatch } from "./CustomerLookupBatch";
+import { useCustomerLookup } from "./useCustomerLookup";
+import { MST_PACKAGE } from "@/lib/mstExtension";
 import { CustomerDrawer } from "./CustomerDrawer";
 import { CustomerFormDialog } from "./CustomerForm";
 import { Btn } from "./shared";
 import { Link } from "@tanstack/react-router";
 
 const SHOW = 60;
-const initialFilters = { q: "", ownership: "", country: "", industry: "", province: "", tier: "", product: "", lifecycle: "", rm: "", contact: "", sort: "priority" };
+const initialFilters = { q: "", ownership: "", country: "", industry: "", province: "", tier: "", product: "", lifecycle: "", rm: "", contact: "", operating_status: "", sort: "priority" };
 
 
 export function CorpCustomersPage({ openId, risk = "" }: { openId?: string; risk?: string }) {
@@ -62,7 +63,7 @@ export function CorpCustomersPage({ openId, risk = "" }: { openId?: string; risk
   }
   const activeFilters = Object.fromEntries(Object.entries(f).filter(([k, v]) => v && k !== "sort")) as Record<string, string>;
   const filterCount = Object.keys(activeFilters).filter((key) => key !== "q" && key !== "contact").length;
-  const searchPending = q.trim() !== f.q;
+  const lookup = useCustomerLookup(activeFilters, f.sort);
   function resetFilters() {
     setQ("");
     setF(initialFilters);
@@ -135,6 +136,10 @@ export function CorpCustomersPage({ openId, risk = "" }: { openId?: string; risk
         <FilterSelect value={f.product} onChange={set("product")} label={t("Cơ hội sản phẩm", "Product opportunity")} placeholder={t("Tất cả", "All")} options={(meta?.products ?? []).map((p) => ({ value: p.code, label: productName(meta, p.code) }))} />
         <FilterSelect value={risk} onChange={(value) => nav({ to: "/corp/customers", search: { risk: value || undefined }, resetScroll: false })}
           label={t("Cảnh báo", "Alert")} placeholder={t("Tất cả", "All")} options={Object.entries(FLAG_LABEL).map(([value, labels]) => ({ value, label: t(...labels) }))} />
+        <FilterSelect value={f.operating_status} onChange={set("operating_status")} label={t("Tình trạng hoạt động", "Operating status")} placeholder={t("Tất cả", "All")} options={[
+          ...(meta?.operating_statuses ?? []).map(value => ({ value, label: value })),
+          { value: "__unknown__", label: t("Chưa có thông tin", "Unknown") },
+        ]} />
         <FilterSelect value={f.lifecycle} onChange={set("lifecycle")} label={t("Loại KH", "Lifecycle")} placeholder={t("Tất cả", "All")} options={(meta?.lifecycles ?? []).map((x) => ({ value: x.code, label: x.name }))} />
         {isAdmin && <FilterSelect value={f.rm} onChange={set("rm")} label={t("CBBH phụ trách", "RM")} placeholder={t("Tất cả", "All")} options={[{ value: NO_RM, label: t("(Chưa phân công)", "(Unassigned)") }, ...(meta?.rm_names ?? []).map((x) => ({ value: x, label: x }))]} />}
         </div>
@@ -150,16 +155,16 @@ export function CorpCustomersPage({ openId, risk = "" }: { openId?: string; risk
           </Btn>}
           <button className="text-xs text-muted-foreground hover:text-foreground" onClick={() => { setSel(new Set()); setAllMode(false); }}>{t("Bỏ chọn", "Clear")}</button>
         </>)}
-        <CustomerLookupBatch selection={picked > 0 && !searchPending
-          ? { filters: activeFilters, sort: f.sort, customer_ids: allMode ? undefined : [...sel] }
-          : undefined} />
+        {lookup.message && <div role="status" className="basis-full text-sm">{lookup.message}
+          {lookup.needsExtension && <a href={MST_PACKAGE} className="ml-2 underline" download>{t("Tải tiện ích 1.1.9", "Download extension 1.1.9")}</a>}
+        </div>}
       </div>
 
       <div className="glass rounded-xl shadow-card overflow-x-auto">
         <table className={`w-full text-sm ${isAdmin ? "min-w-[1180px]" : ""}`}>
           <thead>
             <tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground border-b border-border">
-              <th scope="col" className="pl-4 py-3 w-8"><input type="checkbox" checked={allMode} onChange={toggleAll} disabled={(!allMode && !visible.length) || searchPending} aria-label={t("Chọn tất cả khách khớp bộ lọc", "Select all matching customers")} /></th>
+              <th scope="col" className="pl-4 py-3 w-8"><input type="checkbox" checked={allMode} onChange={toggleAll} disabled={(!allMode && !visible.length) || q.trim() !== f.q} aria-label={t("Chọn tất cả khách khớp bộ lọc", "Select all matching customers")} /></th>
               <th className="px-4 py-3">{t("Doanh nghiệp", "Company")}</th>
               <th className="px-3 py-3">{t("Loại hình / Ngành", "Type / Industry")}</th>
               <th className="px-3 py-3 text-right">{t("Doanh thu", "Revenue")}</th>
@@ -176,7 +181,7 @@ export function CorpCustomersPage({ openId, risk = "" }: { openId?: string; risk
             {!isLoading && !error && items.length === 0 && <tr><td colSpan={colSpan} className="px-4 py-8 text-center text-muted-foreground">{t("Không có doanh nghiệp phù hợp.", "No matching companies.")}</td></tr>}
             {visible.map((c) => (
               <tr key={c.customer_id} onClick={() => nav({ to: "/corp/customers", search: { risk: risk || undefined, open: c.customer_id }, resetScroll: false })} className="border-b border-border/50 hover:bg-muted/30 cursor-pointer transition">
-                <td className="pl-4 py-3 w-8" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={allMode || sel.has(c.customer_id)} onChange={() => toggleOne(c.customer_id)} disabled={allMode || searchPending} aria-label={c.name} /></td>
+                <td className="pl-4 py-3 w-8" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={allMode || sel.has(c.customer_id)} onChange={() => toggleOne(c.customer_id)} disabled={allMode || q.trim() !== f.q} aria-label={c.name} /></td>
                 <td className="px-4 py-3 max-w-[260px]">
                   <div className="flex items-center gap-2"><TierBadge tier={c.tier} /><span className="font-medium truncate">{c.name}</span></div>
                   <div className="text-[11px] text-muted-foreground mt-0.5 truncate">{c.name_zh ? `${c.name_zh} · ` : ""}{c.province}{c.industrial_zone ? ` · ${c.industrial_zone}` : ""}</div>
@@ -202,7 +207,7 @@ export function CorpCustomersPage({ openId, risk = "" }: { openId?: string; risk
 
       {adding && <CustomerFormDialog onClose={() => setAdding(false)} onSaved={(id) => { setAdding(false); nav({ to: "/corp/customers", search: { risk: risk || undefined, open: id }, resetScroll: false }); }} />}
       {assigning && <AssignDialog selection={assigning} onClose={() => setAssigning(null)} onDone={() => { setSel(new Set()); setAllMode(false); }} />}
-      {openId && <CustomerDrawer id={openId} onClose={() => nav({ to: "/corp/customers", search: { risk: risk || undefined }, resetScroll: false })} />}
+      {openId && <CustomerDrawer lookup={lookup} id={openId} onClose={() => nav({ to: "/corp/customers", search: { risk: risk || undefined }, resetScroll: false })} />}
     </div>
   );
 }

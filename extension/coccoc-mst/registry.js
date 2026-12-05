@@ -73,22 +73,18 @@
       return 'filled';
     }
     const form = input.form;
-    if (!form) return 'filled';
-    const action = new URL(form.action, location.href);
-    if (action.origin !== location.origin || !/^\/search\/?$/i.test(action.pathname) ||
-        !['', '_self'].includes(form.target.toLowerCase())) return 'filled';
-    const token = form.querySelector('input[type="hidden"][name="token"]');
-    if (document.readyState === 'loading' || (token && !token.value)) return 'filled';
-    const submitters = [...form.elements].filter(el => el.type === 'submit' || el.type === 'image');
-    const submit = submitters.find(el => visible(el) && !el.matches(':disabled') &&
-      !el.hasAttribute('formaction') && !el.hasAttribute('formtarget'));
-    if (!submit && submitters.length) return 'filled';
+    const scope = form || input.closest('.input-group, [role="search"]');
+    if (!scope || document.readyState === 'loading') return 'filled';
+    if (form && (new URL(form.action, location.href).origin !== location.origin ||
+        !['', '_self'].includes(form.target.toLowerCase()))) return 'filled';
+    const buttons = [...scope.querySelectorAll('button, input[type="image"], input[type="submit"], [role="button"]')]
+      .filter(el => visible(el) && !el.matches(':disabled') && !el.hasAttribute('formaction') && !el.hasAttribute('formtarget'));
+    const search = buttons.find(el => el.querySelector('.fa-search, .fa-magnifying-glass, [data-icon="search"], [data-icon="magnifying-glass"]') ||
+      /tìm kiếm|tra cứu|search/i.test([el.title, el.getAttribute('aria-label'), el.innerText, el.value].join(' '))) ||
+      buttons.find(el => el.type === 'submit' || el.type === 'image');
+    if (!search) return 'filled';
     formSubmitted = true;
-    setTimeout(() => {
-      if (Date.now() >= deadline || pageState() !== 'ready' || !form.isConnected || input.value !== code) return;
-      if (submit) submit.click();
-      else form.requestSubmit();
-    }, 0);
+    search.click();
     return 'submitted';
   }
 

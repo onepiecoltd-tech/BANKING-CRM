@@ -7,7 +7,8 @@ import { t, fmtBn, fmtNum } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { corpX } from "@/lib/corpApiExt";
 import { CustomerFormDialog } from "./CustomerForm";
-import { connectLookup, extLookup, MST_PACKAGE } from "@/lib/mstExtension";
+import type { CustomerLookup } from "./useCustomerLookup";
+import { MST_PACKAGE } from "@/lib/mstExtension";
 import { Modal, Btn, inputCls, ErrBox } from "./shared";
 import { TierBadge, FlagBadge, useMeta, useRmOptions, productName, fmtDate, LANG_LABEL, CHANNEL_LABEL, copyText } from "./shared";
 
@@ -24,7 +25,7 @@ function Row({ k, v }: { k: string; v: React.ReactNode }) {
   );
 }
 
-export function CustomerDrawer({ id, onClose }: { id: string; onClose: () => void }) {
+export function CustomerDrawer({ id, onClose, lookup }: { lookup: CustomerLookup; id: string; onClose: () => void }) {
   const qc = useQueryClient();
   const { data: meta } = useMeta();
   const { data, isLoading } = useQuery({ queryKey: ["corp", "customer", id], queryFn: () => corp.customer(id) });
@@ -105,7 +106,7 @@ export function CustomerDrawer({ id, onClose }: { id: string; onClose: () => voi
         {isLoading || !data ? null : (
           <div className="p-6 space-y-5">
             {tab === "precheck" && <CreditPrecheck cid={id} />}
-            {tab === "overview" && <Overview d={data} meta={meta} />}
+            {tab === "overview" && <Overview lookup={lookup} d={data} meta={meta} />}
             {tab === "cashflow" && <Cashflow d={data} />}
             {tab === "opps" && <Opps d={data} meta={meta} onDraft={(p) => { setDraftProduct(p); setTab("draft"); }} onChanged={() => qc.invalidateQueries({ queryKey: ["corp"] })} />}
             {tab === "draft" && <DraftTab d={data} meta={meta} initialProduct={draftProduct} />}
@@ -120,32 +121,27 @@ export function CustomerDrawer({ id, onClose }: { id: string; onClose: () => voi
 type D = NonNullable<ReturnType<typeof useQuery<Awaited<ReturnType<typeof corp.customer>>>>["data"]>;
 type Meta = ReturnType<typeof useMeta>["data"];
 
-function MstLookup({ id, taxCode, name }: { id: string; taxCode: string; name: string }) {
-  const qc = useQueryClient();
-  const { data: last } = useQuery({ queryKey: ["corp", "lookup", id], queryFn: () => corpX.lookupLast(id) });
-  const [noExt, setNoExt] = useState(false);
-  const run = useMutation({
-    mutationFn: async () => {
-      setNoExt(false);
-      const ext = await connectLookup().catch((error) => { setNoExt(true); throw error; });
-      const r = await extLookup(ext, taxCode, name);
-      if (!r) throw new Error(t("Tiện ích đã hết thời gian phản hồi.", "Extension did not respond before the deadline."));
-      return corpX.lookupSave(id, r);
-    },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["corp"] }); },
-  });
-  const r = run.data ?? last;
+function MstLookup({ id, lookup }: { id: string; lookup: CustomerLookup }) {
+  const { data: r } = useQuery({ queryKey: ["corp", "lookup", id], queryFn: () => corpX.lookupLast(id) });
   return (
     <div className="text-right">
-      <Btn onClick={() => run.mutate()} disabled={run.isPending}>{run.isPending ? t("Đang tra trên Mã Số Thuế…", "Looking up…") : t("Tra cứu theo MST", "Look up by tax code")}</Btn>
-      {run.error && <div role="alert" className="text-[11px] text-destructive mt-1 max-w-[340px] ml-auto">{(run.error as Error).message}</div>}
-      {noExt && <div className="flex justify-end gap-3 text-xs underline"><a href={MST_PACKAGE} download>{t("Tải tiện ích 1.1.8", "Download extension 1.1.8")}</a><a href="https://masothue.com/" target="_blank" rel="noreferrer">{t("Tra thủ công", "Manual lookup")}</a></div>}
-      {!run.error && r && r.status !== "none" && (
+      <Btn onClick={() => lookup.start(id)} disabled={lookup.running}>{t("Tra cứu theo MST", "Look up by tax code")}</Btn>
+      {lookup.message && <p role="status" className="text-xs mt-1 max-w-[340px]">{lookup.message}</p>}
+      {lookup.needsExtension && <a href={MST_PACKAGE} download className="underline text-xs">{t("Tải tiện ích 1.1.9", "Download extension 1.1.9")}</a>}
+      {r && r.status !== "none" && (
         <div className="text-[11px] text-muted-foreground mt-1 max-w-[340px] ml-auto">
           {r.status === "matched" ? (
             <>
+              <strong>{t("Đã lưu hồ sơ MST", "Saved tax profile")}</strong><br />
+              {r.profile?.director && <>{t("Giám đốc", "Director")}: {r.profile.director}<br /></>}
               {t("Người đại diện", "Legal rep.")}: {r.representative || "—"} · {r.operating_status || "—"}<br />
               {r.address}{r.phone ? ` · ${r.phone}` : ""}<br />
+              {r.profile?.business_type && <>{r.profile.business_type}<br /></>}
+              {r.profile?.fields && <details className="my-2 text-left">
+                <summary className="cursor-pointer">{t("Thông tin đăng ký doanh nghiệp", "Business registration details")}</summary>
+                <dl>{Object.entries(r.profile.fields).map(([key, value]) => <div key={key} className="mt-1"><dt className="font-medium">{key}</dt><dd>{value}</dd></div>)}</dl>
+                {r.profile.industries && <p className="whitespace-pre-line">{r.profile.industries}</p>}
+              </details>}
               {r.source_url && <a href={r.source_url} target="_blank" rel="noreferrer" className="underline">{t("Nguồn", "Source")}</a>}
               {r.checked_at ? ` · ${fmtDate(r.checked_at)}` : ""}
             </>
@@ -156,7 +152,7 @@ function MstLookup({ id, taxCode, name }: { id: string; taxCode: string; name: s
   );
 }
 
-function Overview({ d, meta }: { d: D; meta: Meta }) {
+function Overview({ d, meta, lookup }: { d: D; meta: Meta; lookup: CustomerLookup }) {
   const c = d.customer;
   const a = d.analysis;
   const util = a.metrics.utilization;
@@ -201,7 +197,7 @@ function Overview({ d, meta }: { d: D; meta: Meta }) {
       <div className="rounded-xl bg-muted/30 p-4">
         <div className="flex items-center justify-between mb-2">
           <div className="text-xs font-semibold">{t("Đầu mối liên hệ", "Contact")}</div>
-          {c.tax_code && <MstLookup id={c.customer_id} taxCode={c.tax_code} name={c.name} />}
+          {c.tax_code && <MstLookup key={c.customer_id} id={c.customer_id} lookup={lookup} />}
         </div>
         <div className="text-sm">{c.contact_name}{c.contact_name_zh ? ` (${c.contact_name_zh})` : ""} · {c.contact_title}</div>
         <div className="text-xs text-muted-foreground mt-1 flex flex-wrap gap-x-4">

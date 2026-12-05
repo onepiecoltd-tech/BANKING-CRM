@@ -126,15 +126,16 @@ export type CleanupResult = { backup: string; deleted_total: number; plan: Clean
 
 export interface LookupResult {
   status: "matched" | "not_found" | "blocked" | "error" | "bad_mst" | "none" | "skipped"; message?: string; representative?: string; address?: string;
+  profile?: { name?: string; fields?: Record<string, string>; industries?: string; director?: string; business_type?: string };
   operating_status?: string; phone?: string; source_url?: string; checked_at?: string; filled?: string[];
 }
 export interface LookupPending { customer_id: string; tax_code: string; name: string }
 
 export const corpX = {
   lookupLast: (id: string) => j<LookupResult>(`/lookup/${id}`),
-  lookupSave: (id: string, r: ExtResult, onlyMissing = false) =>
-    post<LookupResult>(`/lookup/${encodeURIComponent(id)}/result`, { ...r, only_missing: onlyMissing }),
-  lookupQueue: (selection: { filters: Record<string, string>; sort: string; customer_ids?: string[] }) =>
+  lookupSave: (id: string, r: ExtResult, onlyMissing = false, signal?: AbortSignal) =>
+    j<LookupResult>(`/lookup/${encodeURIComponent(id)}/result`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...r, only_missing: onlyMissing }), signal }),
+  lookupQueue: (selection: { start_id?: string; filters: Record<string, string>; sort: string; customer_ids?: string[] }) =>
     post<{ items: LookupPending[]; skipped: number }>("/customers/lookup-queue", selection),
   // phân công
   assignment: () => j<AssignmentSummary>("/admin/assignment"),

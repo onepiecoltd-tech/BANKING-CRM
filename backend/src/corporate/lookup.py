@@ -14,8 +14,8 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
-from sqlalchemy import Column, DateTime, String, Text
+from pydantic import BaseModel, Field
+from sqlalchemy import Column, DateTime, String, Text, JSON, inspect, text
 
 from src.accounts.deps import client_ip, current_user
 from src.accounts.service import audit
@@ -39,12 +39,17 @@ class CorpLookup(Base):
     address = Column(String)
     operating_status = Column(String)
     phone = Column(String)
+    profile = Column(JSON)
     source_url = Column(String)
     message = Column(Text)
     checked_at = Column(DateTime, default=datetime.utcnow)
 
 
 Base.metadata.create_all(bind=engine, tables=[CorpLookup.__table__])
+with engine.begin() as conn:
+    if "profile" not in {col["name"] for col in inspect(conn).get_columns("corp_lookup")}:
+        conn.execute(text("ALTER TABLE corp_lookup ADD COLUMN profile JSON"))
+
 
 
 def _clean(s) -> str:
@@ -89,9 +94,10 @@ def contact_updates(c: CorpCustomer, res: dict) -> dict:
     changes = {}
     if res.get("status") != "matched":
         return changes
-    if res.get("representative") and not _clean(c.contact_name):
-        changes["contact_name"] = res["representative"][:160]
-        if not c.contact_title:
+    person = res.get("director") or res.get("representative")
+    if person and not _clean(c.contact_name):
+        changes["contact_name"] = person[:160]
+        if res.get("director") and not c.contact_title:
             changes["contact_title"] = "GD"
     if res.get("phone") and not c.contact_phone:
         changes["contact_phone"] = res["phone"]
@@ -101,7 +107,7 @@ def contact_updates(c: CorpCustomer, res: dict) -> dict:
 def _row_dict(r: CorpLookup):
     return {"customer_id": r.customer_id, "tax_code": r.tax_code, "status": r.status, "message": r.message,
             "representative": r.representative, "address": r.address, "operating_status": r.operating_status,
-            "phone": r.phone, "source_url": r.source_url, "checked_at": r.checked_at.isoformat() if r.checked_at else None}
+            "profile": r.profile or {}, "phone": r.phone, "source_url": r.source_url, "checked_at": r.checked_at.isoformat() if r.checked_at else None}
 
 
 class ResultIn(BaseModel):
@@ -115,6 +121,10 @@ class ResultIn(BaseModel):
     operatingStatus: Optional[str] = None
     phone: Optional[str] = None
     sourceURL: Optional[str] = None
+    director: str = Field(default="", max_length=160)
+    businessType: str = Field(default="", max_length=500)
+    fields: dict[str, str] = Field(default_factory=dict, max_length=100)
+    industries: str = Field(default="", max_length=100000)
 
 
 def validate_result(c: CorpCustomer, body: ResultIn) -> dict:
@@ -137,6 +147,10 @@ def validate_result(c: CorpCustomer, body: ResultIn) -> dict:
     res.update(representative=rep if 3 <= len(rep) <= 160 else "", address=_clean(body.address)[:300],
                operating_status=_clean(body.operatingStatus)[:120], phone=first_phone(body.phone or ""),
                source_url=body.sourceURL.split("?")[0], message="Khớp MST")
+    fields = {k.strip()[:120]: v.strip()[:4000] for k, v in body.fields.items() if k.strip() and v.strip()}
+    res["director"] = _clean(body.director)
+    res["profile"] = {"name": _clean(body.name), "fields": fields, "director": res["director"],
+                      "business_type": _clean(body.businessType), "industries": body.industries.strip()}
     return res
 
 
@@ -169,9 +183,9 @@ def pending(only_missing: bool = True, limit: int = 50, user=Depends(current_use
 def last_result(cid: str, user=Depends(current_user)):
     db = SessionLocal()
     try:
-        get_customer_or_403(db, user, cid)
+        customer = get_customer_or_403(db, user, cid)
         r = db.get(CorpLookup, cid)
-        return _row_dict(r) if r else {"status": "none"}
+        return _row_dict(r) if r and r.tax_code == _clean(customer.tax_code) else {"status": "none"}
     finally:
         db.close()
 
@@ -197,8 +211,15 @@ def save_result(cid: str, body: ResultIn, request: Request, user=Depends(current
                     return {"status": "skipped", "filled": []}
                 raise HTTPException(409, "Hồ sơ vừa thay đổi. Vui lòng tải lại và tra cứu lại.")
         row = db.get(CorpLookup, cid) or CorpLookup(customer_id=cid, tax_code=c.tax_code or "")
-        row.tax_code, row.status, row.message, row.checked_at = c.tax_code or "", res["status"], res.get("message"), datetime.utcnow()
+        if res["status"] != "matched" and row.tax_code == _clean(c.tax_code) and row.source_url:
+            audit(user, "customer.lookup", "customer", cid, res["status"], client_ip(request))
+            return {**res, "filled": []}
+        if row.tax_code != _clean(c.tax_code):
+            row.profile = row.representative = row.address = row.operating_status = row.phone = row.source_url = None
+        row.tax_code, row.status, row.message, row.checked_at = _clean(c.tax_code), res["status"], res.get("message"), datetime.utcnow()
         if res["status"] == "matched":
+            if body.fields or not row.profile:
+                row.profile = res["profile"]
             row.representative, row.address = res["representative"], res["address"]
             row.operating_status, row.phone, row.source_url = res["operating_status"], res["phone"], res["source_url"]
         db.merge(row)
