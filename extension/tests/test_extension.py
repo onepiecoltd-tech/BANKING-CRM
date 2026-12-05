@@ -43,10 +43,10 @@ def lookup(handler, name=NAME):
         port = page.evaluate('''() => new Promise(resolve => {
           const id = 'connect';
           addEventListener('message', e => { if (e.data?.id === id && e.data.type === 'response') resolve(e.data.result); });
-          postMessage({channel:'bankrm-crm', id, action:'mst-name80-connect'}, location.origin);
+          postMessage({channel:'bankrm-crm', id, action:'mst-search-button-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.11"
+        assert port and port["version"] == "1.1.12"
         return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, name])
     finally:
         ctx.close(); pw.stop()
@@ -233,3 +233,24 @@ def test_abbreviations_and_approximate_company_name():
     assert lookup(route, "CTY CP 28 HUNG PHU")["status"] == "matched"
     assert lookup(route, "CTY CP 28 HUNG PHUC")["status"] == "matched"
     assert lookup(route, "CTY CP HOA BINH")["status"] == "not_found"
+
+
+def test_icon_only_search_control_retries_once_and_follows_inline_result():
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, f"""<form><input placeholder="Nhập mã số thuế">
+              <button type="button" aria-haspopup="listbox" onclick="location.href='/wrong'">Tìm tự động</button>
+              <a class="btn-search-submit" role="button" href="#"><svg width="20" height="20"></svg></a>
+              <section></section></form><script>
+              let clicks = 0;
+              document.querySelector('a').onclick = event => {{
+                event.preventDefault();
+                if (document.querySelector('input').value !== '{MST}') return;
+                if (++clicks === 2) document.querySelector('section').innerHTML = '<a href="/{MST}-abc">Kết quả</a>';
+              }};
+              </script>"""
+        return base(url)
+    assert lookup(route)["status"] == "matched"

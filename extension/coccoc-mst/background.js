@@ -88,7 +88,8 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
   let registryStep;
   let staleProfile;
   let onProfile = false;
-  let formDispatched = false;
+  let formClicks = 0;
+  let retryAfter = 0;
   let verificationDeadline = 0;
   let waitingVerification = false;
 
@@ -98,7 +99,12 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
     signal.throwIfAborted();
     let page;
     try {
-      page = await chrome.tabs.sendMessage(tabId, { kind: 'mst-inspect', code, useRegistry: useRegistry || followed, fillRegistry: !formDispatched, deadline }, { frameId: 0 });
+      let fillRegistry = formClicks === 0;
+      if (formClicks === 1 && Date.now() >= retryAfter) {
+        const tab = await chrome.tabs.get(tabId);
+        fillRegistry = tab.status === 'complete' && !tab.pendingUrl;
+      }
+      page = await chrome.tabs.sendMessage(tabId, { kind: 'mst-inspect', code, useRegistry: useRegistry || followed, fillRegistry, checkResults: formClicks > 0, deadline }, { frameId: 0 });
     } catch { /* Receiver becomes available when the top-level document commits. */ }
     if (Date.now() >= deadline) break;
     signal.throwIfAborted();
@@ -123,7 +129,10 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
     }
     if (page) {
       registryStep = page.registryStep || registryStep;
-      formDispatched ||= page.registryStep === 'submitted';
+      if (page.registryStep === 'submitted') {
+        formClicks++;
+        retryAfter = Date.now() + 6000;
+      }
       if (page.state === 'verification') {
         if (!verificationDeadline) {
           deadline = Math.min(hardDeadline, deadline + VERIFY_MS);
@@ -196,6 +205,7 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
       : ({
           missing: 'Trang Mã Số Thuế chưa cung cấp ô tìm MST mà tiện ích đọc được.',
           filled: 'Đã điền MST nhưng biểu mẫu Mã Số Thuế chưa sẵn sàng để gửi.',
+          missing_button: 'Đã điền MST nhưng chưa nhận diện được nút kính lúp đang hoạt động.',
           submitted: 'Đã gửi ô tìm MST nhưng trang chưa trả hồ sơ đúng mã trong 90 giây.',
           results: 'Mã Số Thuế đã trả danh sách nhưng chưa thấy hồ sơ khớp MST.',
         })[registryStep] || 'Không đọc được tab masothue.com trong 90 giây. Kiểm tra quyền truy cập trang của tiện ích.';
