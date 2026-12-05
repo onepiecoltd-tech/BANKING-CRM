@@ -42,10 +42,10 @@ def lookup(handler):
         port = page.evaluate('''() => new Promise(resolve => {
           const id = 'connect';
           addEventListener('message', e => { if (e.data?.id === id && e.data.type === 'response') resolve(e.data.result); });
-          postMessage({channel:'bankrm-crm', id, action:'mst-connect'}, location.origin);
+          postMessage({channel:'bankrm-crm', id, action:'mst-exact-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.3"
+        assert port and port["version"] == "1.1.4"
         return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, NAME])
     finally:
         ctx.close(); pw.stop()
@@ -85,10 +85,46 @@ def test_results_skip_wrong_domain_and_branch():
 
 def test_no_results():
     def route(url):
-        if urlsplit(url).hostname == "coccoc.com":
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
             return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, registry_form()
+        if u.hostname == "masothue.com" and u.path == "/Search/":
+            return 200, "Không tìm thấy doanh nghiệp"
         return base(url)
     assert lookup(route)["status"] == "not_found"
+
+
+def registry_form():
+    return """<form action="/Search/">
+      <input name="q" placeholder="Nhập mã số thuế, CMND, tên công ty">
+      <input name="token" type="hidden">
+      <button type="submit">Tìm</button>
+    </form><script>
+      document.querySelector('[name=q]').oninput = () => {
+        document.querySelector('[name=token]').value = 'from-page';
+      }
+    </script>"""
+
+
+def test_wrong_coccoc_result_uses_masothue_form():
+    visited = []
+
+    def route(url):
+        u = urlsplit(url)
+        visited.append((u.hostname, u.path))
+        if u.hostname == "coccoc.com":
+            return 200, '<p>Có 21 kết quả</p><a href="https://masothue.com/0305481192-001-van-phong">Doanh nghiệp khác</a>'
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, registry_form()
+        if u.hostname == "masothue.com" and u.path == "/Search/":
+            assert parse_qs(u.query) == {"q": [MST], "token": ["from-page"]}
+            return 200, f'<a href="/0305481192-001-van-phong">Sai mã</a><a href="/{MST}-abc">Đúng mã</a>'
+        return base(url)
+
+    assert lookup(route)["status"] == "matched"
+    assert [path for host, path in visited if host == "masothue.com"] == ["/", "/Search/", f"/{MST}-abc"]
 
 
 def test_wrong_table_mst_rejected():
