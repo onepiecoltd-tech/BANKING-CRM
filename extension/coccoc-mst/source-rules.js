@@ -22,10 +22,15 @@ const mstSources = (() => {
     return match?.[1] === code ? url.origin + url.pathname : null;
   }
   const query = code => code + ' masothue';
+  function searchURL(code) {
+    const url = new URL('https://coccoc.com/search');
+    url.searchParams.set('query', query(code));
+    return url.href;
+  }
   function isRequestedSearch(raw, code) {
     if (!isSearch(raw)) return false;
     const u = new URL(raw);
     return [u.searchParams, new URLSearchParams(u.hash.slice(1))].some(p => p.get('query') === query(code));
   }
-  return { taxPattern, isSearch, isRegistry, profileURL, query, isRequestedSearch };
+  return { taxPattern, isSearch, isRegistry, profileURL, searchURL, isRequestedSearch };
 })();

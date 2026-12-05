@@ -22,7 +22,7 @@
 
   function resultLink(code) {
     for (const a of document.querySelectorAll('a[href]')) {
-      if (!visible(a)) continue;
+      if (!visible(a) && ![...a.children].some(visible)) continue;
       let href;
       try { href = new URL(a.href, location.href); } catch { continue; }
       const candidates = [href.href, a.getAttribute('data-href'), a.getAttribute('data-url')];
@@ -33,6 +33,12 @@
         for (let depth = 0; candidate && depth < 3; depth++) {
           const profile = mstSources.profileURL(candidate, code);
           if (profile) return profile;
+          // Search providers may put the destination inside the path of a tracking link.
+          const nested = candidate.match(/https:\/\/(?:www\.)?masothue\.com\/[0-9][a-z0-9-]+/ig) || [];
+          for (const dest of nested) {
+            const link = mstSources.profileURL(dest, code);
+            if (link) return link;
+          }
           try {
             const decoded = decodeURIComponent(candidate);
             if (decoded === candidate) break;
@@ -44,6 +50,35 @@
     return null;
   }
 
+  let preparedInput;
+  let formSubmitted = false;
+  function searchRegistry(code, deadline) {
+    if (formSubmitted || Date.now() >= deadline) return;
+    const input = [...document.querySelectorAll('input[name="q"], input[placeholder]')].find(el => {
+      if (!['text', 'search', 'tel'].includes(el.type) || !visible(el) || el.disabled || el.readOnly || !el.form) return false;
+      const action = new URL(el.form.action, location.href);
+      return action.origin === location.origin && /^\/search\/?$/i.test(action.pathname) &&
+        ['', '_self'].includes(el.form.target.toLowerCase()) &&
+        (el.name === 'q' || /mã số thuế/i.test(el.placeholder));
+    });
+    if (!input) return;
+    if (preparedInput !== input || input.value !== code) {
+      preparedInput = input;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, code);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      return;
+    }
+    const form = input.form;
+    const token = form.querySelector('input[type="hidden"][name="token"]');
+    if (document.readyState === 'loading' || (token && !token.value)) return;
+    const submit = [...form.elements].find(el => el.type === 'submit' && visible(el) && !el.matches(':disabled') &&
+      !el.hasAttribute('formaction') && !el.hasAttribute('formtarget'));
+    if (!submit) return;
+    formSubmitted = true;
+    submit.click();
+  }
+
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (sender.id !== chrome.runtime.id || msg?.kind !== 'mst-inspect' || !mstSources.taxPattern.test(msg.code)) return;
     const href = location.href;
@@ -51,9 +86,18 @@
     const page = { href, state };
     if (state === 'ready' && mstSources.isRequestedSearch(href, msg.code)) {
       page.link = resultLink(msg.code);
-      page.empty = /không (?:tìm thấy|có) kết quả|no results (?:found|for)/i.test(clean(document.body?.innerText));
+      const body = clean(document.body?.innerText);
+      page.hasResults = /(?:có\s+)?[\d.,]+\s+kết quả|[\d.,]+ results/i.test(body);
+      page.empty = /không (?:tìm thấy|có) kết quả|no results (?:found|for)/i.test(body);
     } else if (state === 'ready' && mstSources.profileURL(href, msg.code)) {
       page.profile = window.__plh_mst.profile({ taxCode: msg.code });
+    } else if (state === 'ready' && msg.useRegistry && mstSources.isRegistry(href)) {
+      const path = location.pathname;
+      if (path === '/') searchRegistry(msg.code, msg.deadline);
+      if (/^\/search\/?$/i.test(path)) {
+        page.link = resultLink(msg.code);
+        page.empty = /không (?:tìm thấy|có) (?:kết quả|doanh nghiệp)/i.test(clean(document.body?.innerText));
+      }
     }
     reply(page);
   });
