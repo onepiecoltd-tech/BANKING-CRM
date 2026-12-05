@@ -91,7 +91,7 @@
     const href = location.href;
     const state = pageState();
     const page = { href, state };
-    if (state === 'ready' && mstSources.isRequestedSearch(href, msg.code)) {
+    if (state === 'ready' && mstSources.isRequestedSearch(href, msg.code) && document.readyState === 'complete') {
       page.link = resultLink(msg.code);
       const body = clean(document.body?.innerText);
       page.hasResults = /(?:có\s+)?[\d.,]+\s+kết quả|[\d.,]+ results/i.test(body);
