@@ -51,6 +51,18 @@
   }
 
   let preparedInput;
+  let searchHint;
+  function showSearchHint(deadline) {
+    if (searchHint?.isConnected || Date.now() >= deadline) return;
+    searchHint = document.createElement('p');
+    searchHint.setAttribute('role', 'status');
+    searchHint.textContent = 'Craftbyte CRM đã điền MST và đang chờ kết quả. Bạn bấm kính lúp một lần trên trang này để tiếp tục. CRM sẽ tự đọc và đối chiếu hồ sơ khi kết quả hiện ra.';
+    searchHint.style.cssText = 'position:fixed;bottom:20px;left:20px;max-width:440px;z-index:9999;padding:14px 18px;border:1px solid #44c2f4;border-radius:8px;background:#172333;color:white;font:15px/1.5 system-ui;pointer-events:none';
+    document.body.append(searchHint);
+    const hint = searchHint;
+    setTimeout(() => hint.remove(), Math.max(0, deadline - Date.now()));
+  }
+
   function findSearchButton(input) {
     const form = input.form;
     const scope = form || input.closest('[role="search"], .input-group, .search-form');
@@ -68,12 +80,14 @@
       (!el.matches('a[href]') || ['', '_self'].includes(el.target) &&
         (el.origin === location.origin || /^javascript:void\(0\);?$/i.test(el.getAttribute('href').trim()))));
     const icon = '.fa-search,.fa-magnifying-glass,.icon-search,.bi-search,.ti-search,.lucide-search,[data-icon="search"],[data-icon="magnifying-glass"],use[href$="#search"]';
-    const search = buttons.find(el => el.matches('.btn-search-submit,#btn-search-submit,.btn-search') ||
-      el.matches(icon) || el.querySelector(icon) ||
-      /tìm kiếm|tra cứu|search/i.test([el.title, el.getAttribute('aria-label'), el.innerText, el.value].join(' ')));
-    if (search) return search;
+    const identified = buttons.find(el => el.matches('.btn-search-submit,#btn-search-submit,.btn-search') ||
+      el.matches(icon) || el.querySelector(icon));
+    if (identified) return identified;
     const submit = buttons.find(el => el.type === 'submit' || el.type === 'image');
     if (submit) return submit;
+    const labelled = buttons.find(el =>
+      /^(tìm kiếm|tra cứu(?: mã số thuế)?|search)$/i.test(clean(el.title || el.getAttribute('aria-label') || el.innerText || el.value)));
+    if (labelled) return labelled;
     const iconButtons = buttons.filter(el => el.matches('button,[role="button"],a.btn,.input-group-text,.input-group-addon') &&
       !clean(el.textContent) && el.querySelector('svg,i'));
     return iconButtons.length === 1 ? iconButtons[0] : null;
@@ -123,6 +137,8 @@
       const path = location.pathname;
       if (path === '/') {
         if (msg.checkResults) page.link = resultLink(msg.code);
+        if (page.link) searchHint?.remove();
+        else if (msg.showSearchHint && preparedInput?.value === msg.code) showSearchHint(msg.deadline);
         if (!page.link && msg.fillRegistry) page.registryStep = searchRegistry(msg.code, msg.deadline);
       }
       if (/^\/search\/?$/i.test(path)) {
