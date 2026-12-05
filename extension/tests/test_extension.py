@@ -43,10 +43,10 @@ def lookup(handler, name=NAME):
         port = page.evaluate('''() => new Promise(resolve => {
           const id = 'connect';
           addEventListener('message', e => { if (e.data?.id === id && e.data.type === 'response') resolve(e.data.result); });
-          postMessage({channel:'bankrm-crm', id, action:'mst-search-button-connect'}, location.origin);
+          postMessage({channel:'bankrm-crm', id, action:'mst-manual-search-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.12"
+        assert port and port["version"] == "1.1.13"
         return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, name])
     finally:
         ctx.close(); pw.stop()
@@ -254,3 +254,34 @@ def test_icon_only_search_control_retries_once_and_follows_inline_result():
               </script>"""
         return base(url)
     assert lookup(route)["status"] == "matched"
+
+
+def test_manual_click_when_registry_ignores_automatic_clicks():
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, f"""<form><input placeholder="Nhập mã số thuế">
+              <button type="button" aria-label="Tìm kiếm" onclick="
+                if(event.isTrusted && this.form.elements[0].value === '{MST}') location.href='/{MST}-abc';
+              ">⌕</button></form>"""
+        return base(url)
+
+    pw, ctx, page = session(route)
+    try:
+        with ctx.expect_page(timeout=15000) as opened:
+            page.evaluate("""([mst, name]) => {
+              window.manualResult = new Promise(resolve => addEventListener('message', event => {
+                if (event.data?.channel === 'bankrm-ext' && event.data.id === 'manual') resolve(event.data.result);
+              }));
+              postMessage({channel:'bankrm-crm', id:'manual', action:'lookup', taxCode:mst, name}, location.origin);
+            }""", [MST, NAME])
+        source = opened.value
+        source.get_by_role("status").filter(has_text="bấm kính lúp").wait_for(timeout=25000)
+        source.get_by_role("button", name="Tìm kiếm").click()
+        source.wait_for_url(f"https://masothue.com/{MST}-abc")
+        assert page.evaluate("window.manualResult")["status"] == "matched"
+    finally:
+        ctx.close()
+        pw.stop()

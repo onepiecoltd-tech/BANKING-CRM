@@ -90,6 +90,7 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
   let onProfile = false;
   let formClicks = 0;
   let retryAfter = 0;
+  let buttonMissingSince = 0;
   let verificationDeadline = 0;
   let waitingVerification = false;
 
@@ -104,7 +105,9 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
         const tab = await chrome.tabs.get(tabId);
         fillRegistry = tab.status === 'complete' && !tab.pendingUrl;
       }
-      page = await chrome.tabs.sendMessage(tabId, { kind: 'mst-inspect', code, useRegistry: useRegistry || followed, fillRegistry, checkResults: formClicks > 0, deadline }, { frameId: 0 });
+      const showSearchHint = (formClicks > 0 && Date.now() >= retryAfter && !fillRegistry) ||
+        (buttonMissingSince > 0 && Date.now() - buttonMissingSince >= 3000);
+      page = await chrome.tabs.sendMessage(tabId, { showSearchHint, kind: 'mst-inspect', code, useRegistry: useRegistry || followed, fillRegistry, checkResults: formClicks > 0 || buttonMissingSince > 0, deadline }, { frameId: 0 });
     } catch { /* Receiver becomes available when the top-level document commits. */ }
     if (Date.now() >= deadline) break;
     signal.throwIfAborted();
@@ -129,6 +132,8 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
     }
     if (page) {
       registryStep = page.registryStep || registryStep;
+      if (page.registryStep === 'missing_button') buttonMissingSince ||= Date.now();
+      if (page.registryStep === 'submitted') buttonMissingSince = 0;
       if (page.registryStep === 'submitted') {
         formClicks++;
         retryAfter = Date.now() + 6000;
@@ -206,7 +211,7 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
           missing: 'Trang Mã Số Thuế chưa cung cấp ô tìm MST mà tiện ích đọc được.',
           filled: 'Đã điền MST nhưng biểu mẫu Mã Số Thuế chưa sẵn sàng để gửi.',
           missing_button: 'Đã điền MST nhưng chưa nhận diện được nút kính lúp đang hoạt động.',
-          submitted: 'Đã gửi ô tìm MST nhưng trang chưa trả hồ sơ đúng mã trong 90 giây.',
+          submitted: 'Đã thử bấm kính lúp nhưng chưa nhận được hồ sơ trong 90 giây. Hãy thử bấm kính lúp trực tiếp khi tiện ích hiện hướng dẫn.',
           results: 'Mã Số Thuế đã trả danh sách nhưng chưa thấy hồ sơ khớp MST.',
         })[registryStep] || 'Không đọc được tab masothue.com trong 90 giây. Kiểm tra quyền truy cập trang của tiện ích.';
   return { status: 'error', message };
