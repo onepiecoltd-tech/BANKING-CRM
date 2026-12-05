@@ -33,7 +33,10 @@ async function openSearch(code, deadline) {
 }
 
 const norm = value => String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
-  .replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^a-z0-9]/g, '');
+  .replace(/[đĐ]/g, 'd').toLowerCase()
+  .replace(/[^a-z0-9]+/g, ' ').trim()
+  .replace(/^(?:cong ty|cty) (?:trach nhiem huu han|tnhh)\b/, 'cong ty tnhh')
+  .replace(/[^a-z0-9]/g, '');
 const sameName = (a, b) => {
   const left = norm(a), right = norm(b);
   return Boolean(left && right && (left.includes(right) || right.includes(left)));
@@ -48,6 +51,8 @@ async function lookup(code, name, deadline) {
   let useRegistry = false;
   let readySince = 0;
   let followed = false;
+  let registryStep;
+  let onProfile = false;
 
   let verifying = false;
   let previous = '';
@@ -60,12 +65,13 @@ async function lookup(code, name, deadline) {
     if (Date.now() >= deadline) break;
     const http = signals.get(tabId);
     if (http === 429 || page?.state === 'blocked' || (page && [403, 503].includes(http) && page.state !== 'verification')) {
-      return { status: 'blocked', message: 'Trang tra cứu đã từ chối truy cập. Đã dừng lượt tra.' };
+      return { status: 'blocked', message: http ? `Trang tra cứu đã từ chối truy cập (HTTP ${http}). Đã dừng lượt tra.` : 'Trang tra cứu đã từ chối truy cập. Đã dừng lượt tra.' };
     }
     if (followed && (http === 404 || http === 410) && page && mstSources.isRegistry(page.href)) {
       return { status: 'not_found', message: 'Masothue.com không có hồ sơ tại địa chỉ đã mở cho MST này.' };
     }
     if (page) {
+      registryStep = page.registryStep || registryStep;
       verifying = page.state === 'verification';
       if (verifying) readySince = 0;
       const onSearch = mstSources.isRequestedSearch(page.href, code);
@@ -84,6 +90,7 @@ async function lookup(code, name, deadline) {
           }
         }
       } else if (page.state === 'ready' && onRegistry && mstSources.profileURL(page.href, code) && (followed || useRegistry)) {
+        onProfile = true;
         const p = page.profile;
         if (p?.taxCode === code && mstSources.profileURL(p.sourceURL, code)) {
           const { checkedAt, ...fields } = p;
@@ -111,7 +118,19 @@ async function lookup(code, name, deadline) {
   }
   if (verifying) return { status: 'blocked', message: 'Đã hết 30 giây chờ xác minh. Hãy hoàn tất xác minh trong tab tra cứu rồi thử lại.' };
   if (!searched && !useRegistry) return { status: 'error', message: 'CRM chưa đọc được trang tìm kiếm Cốc Cốc trong 30 giây. Kiểm tra quyền truy cập coccoc.com của tiện ích.' };
-  return { status: 'error', message: 'Đã mở kết quả nhưng chưa đọc được hồ sơ đúng MST trong 30 giây. Kiểm tra tab masothue.com và quyền truy cập trang của tiện ích.' };
+  const http = signals.get(tabId);
+  if ([403, 429, 503].includes(http)) return { status: 'blocked', message: `Trang nguồn trả HTTP ${http}. Đã dừng lượt tra.` };
+  const message = onProfile
+    ? 'Đã mở hồ sơ nhưng chưa đọc được bảng có đúng MST trong 30 giây.'
+    : followed
+      ? 'Đã chọn liên kết đúng MST nhưng tab hồ sơ không phản hồi trong 30 giây.'
+      : ({
+          missing: 'Trang Mã Số Thuế chưa cung cấp ô tìm MST mà tiện ích đọc được.',
+          filled: 'Đã điền MST nhưng biểu mẫu Mã Số Thuế chưa sẵn sàng để gửi.',
+          submitted: 'Đã gửi ô tìm MST nhưng trang chưa trả hồ sơ đúng mã trong 30 giây.',
+          results: 'Mã Số Thuế đã trả danh sách nhưng chưa thấy hồ sơ khớp MST.',
+        })[registryStep] || 'Không đọc được tab masothue.com trong 30 giây. Kiểm tra quyền truy cập trang của tiện ích.';
+  return { status: 'error', message };
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, send) => {

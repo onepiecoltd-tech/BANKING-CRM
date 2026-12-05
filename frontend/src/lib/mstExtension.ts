@@ -4,7 +4,7 @@ export interface ExtResult {
   representative?: string; address?: string; operatingStatus?: string; phone?: string; sourceURL?: string;
 }
 
-export const MST_PACKAGE = "/downloads/Craftbyte-tra-cuu-MST-1.1.4.zip";
+export const MST_PACKAGE = "/downloads/Craftbyte-tra-cuu-MST-1.1.5.zip";
 export interface LookupExtension { version: string; extensionId: string }
 const pending = new Map<string, (r: unknown) => void>();
 
@@ -28,11 +28,11 @@ function call<T>(action: string, extra: Record<string, unknown>, timeoutMs: numb
 }
 
 export async function connectLookup(): Promise<LookupExtension> {
-  const ext = await call<LookupExtension>("mst-exact-connect", {}, 1500);
+  const ext = await call<LookupExtension>("mst-status-connect", {}, 1500);
   if (ext?.extensionId && ext.version) return ext;
   const old = await call<{ version?: string }>("ping", {}, 1000);
   throw new Error(old?.version
-    ? `CRM nhận được tiện ích phiên bản ${old.version}. Hãy cập nhật lên 1.1.4 và tải lại tab CRM.`
+    ? `CRM nhận được tiện ích phiên bản ${old.version}. Hãy cập nhật lên 1.1.5 và tải lại tab CRM.`
     : "CRM chưa kết nối được tiện ích. Kiểm tra tiện ích đã bật và có quyền chạy trên trang CRM, sau đó tải lại tab.");
 }
 

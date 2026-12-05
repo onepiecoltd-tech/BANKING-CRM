@@ -53,7 +53,9 @@ def _clean(s) -> str:
 
 def _norm(v) -> str:
     v = unicodedata.normalize("NFD", str(v or "")).replace("đ", "d").replace("Đ", "D")
-    return re.sub(r"[^a-z0-9]", "", "".join(ch for ch in v if not unicodedata.combining(ch)).lower())
+    words = re.sub(r"[^a-z0-9]+", " ", "".join(ch for ch in v if not unicodedata.combining(ch)).lower()).strip()
+    words = re.sub(r"^(?:cong ty|cty) (?:trach nhiem huu han|tnhh)\b", "cong ty tnhh", words)
+    return words.replace(" ", "")
 
 
 def same_name(a, b) -> bool:
