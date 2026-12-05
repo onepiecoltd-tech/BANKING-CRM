@@ -74,6 +74,7 @@ export function useCustomerLookup(filters: Record<string, string>, sort: string)
       if (!signal.aborted) setMessage([current, error instanceof Error ? error.message : String(error)].filter(Boolean).join(" · "));
     } finally {
       if (!signal.aborted) { active.current = null; setRunning(false); }
+      void qc.invalidateQueries({ queryKey: ["customers"] });
       void qc.invalidateQueries({ queryKey: ["corp", "customers"] });
       void qc.invalidateQueries({ queryKey: ["corp", "meta"] });
     }

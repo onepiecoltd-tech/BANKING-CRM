@@ -371,6 +371,11 @@ function CustomerDrawer({
   onClose: () => void;
   onEdit: () => void;
 }) {
+  const { user } = useAuth();
+  const { data: detail } = useQuery({
+    queryKey: ["customers", "record", user?.id, customer.customer_id],
+    queryFn: () => customersApi.get(customer.customer_id),
+  });
   const { data: txns } = useQuery({
     queryKey: ["transactions", customer.customer_id],
     queryFn: () => customersApi.transactions(customer.customer_id, 90),
@@ -446,6 +451,14 @@ function CustomerDrawer({
             </button>
           </div>
 
+          {!!detail?.director_sources?.length && <section className="rounded-xl border p-4 text-sm">
+            <h3 className="font-semibold">{t("Liên hệ giám đốc", "Director contact")}</h3>
+            {detail.director_sources.map(source => <div className="mt-2" key={source.tax_code + source.mobile}>
+              <p>{source.company_name} · MST {source.tax_code}</p>
+              <a href={`tel:${source.mobile}`} className="underline">{source.mobile}</a>
+              <a href={source.source_url} target="_blank" rel="noreferrer" className="ml-3 underline">{t("Nguồn", "Source")}</a>
+            </div>)}
+          </section>}
           <div className="grid grid-cols-2 gap-3 text-xs">
             <Info icon={MapPin} label={t("City")} value={customer.city ?? "—"} />
             <Info icon={Briefcase} label={t("Occupation")} value={customer.occupation ?? "—"} />
