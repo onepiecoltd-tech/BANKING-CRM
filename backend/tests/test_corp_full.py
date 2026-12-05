@@ -357,10 +357,18 @@ def main():
         check("URL nguồn lạ thì bỏ", r.json()["status"] == "not_found", r.text)
         r = c.post(f"{LK}/{lid}/result", headers=H(stf), json={**good, "name": "CÔNG TY KHÁC HẲN"})
         check("tên khác thì bỏ", r.json()["status"] == "not_found", r.text)
+        good.update(fields={"Địa chỉ Thuế": "Khu A", "Loại hình DN": "Công ty TNHH"}, businessType="Công ty TNHH")
         r = c.post(f"{LK}/{lid}/result", headers=H(stf), json=good)
+        saved = c.get(f"{LK}/{lid}", headers=H(stf)).json()
+        check("đọc lại hồ sơ đăng ký sau khi lưu", saved["profile"]["fields"] == good["fields"] and saved["operating_status"] == good["operatingStatus"])
+        filtered = c.get("/api/corp/customers", headers=H(stf), params={"operating_status": good["operatingStatus"]}).json()
+        check("lọc tình trạng đã lưu", lid in {row["customer_id"] for row in filtered["items"]})
+        queue = c.post("/api/corp/customers/lookup-queue", headers=H(stf),
+                       json={"filters": {"operating_status": good["operatingStatus"]}, "sort": "name", "start_id": lid}).json()
+        check("bắt đầu từ đúng hồ sơ kể cả đã có đầu mối", queue["items"][0]["customer_id"] == lid)
         cu = c.get(f"/api/corp/customers/{lid}", headers=H(stf)).json()["customer"]
         check("khớp → điền người đại diện + SĐT", r.json()["status"] == "matched" and cu["contact_name"] == "SONG JUNHO" and cu["contact_phone"] == "0862859450"
-              and cu["contact_title"] == "GD", (r.text, cu))
+              and not cu["contact_title"], (r.text, cu))
         check("đã khớp thì rời danh sách cần tra", all(x["customer_id"] != lid for x in c.get(f"{LK}/pending?limit=500", headers=H(stf)).json()))
         c.put(f"/api/corp/customers/{lid}", headers=H(stf), json={**nb, "contact_name": "Trần B", "contact_phone": "0901111222"})
         c.post(f"{LK}/{lid}/result", headers=H(stf), json=good)

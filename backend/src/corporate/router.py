@@ -11,7 +11,8 @@ from .models import CorpCustomer, CorpMonthly, CorpInteraction, CorpOpportunity,
 from .catalog import PRODUCTS, STAGES, STAGE_PROB, INDUSTRIES, TITLES, LANG_NAMES, LIFECYCLES
 from . import scoring, messages, agent
 from .seed import ensure_seed
-from .lookup import MST_RE
+from .lookup import MST_RE, CorpLookup
+from sqlalchemy import and_, func
 from .access import rm_filter, visible_ids, get_customer_or_403, get_settings, is_admin, rm_accounts, NO_RM
 from src.accounts.deps import current_user, require_admin, client_ip
 from src.accounts.service import audit
@@ -22,8 +23,15 @@ router = APIRouter(prefix="/api/corp", tags=["corporate"])
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
+def _status_join(query):
+    return query.outerjoin(CorpLookup, and_(CorpLookup.customer_id == CorpCustomer.customer_id,
+                                            CorpLookup.tax_code == func.trim(CorpCustomer.tax_code),
+                                            CorpLookup.source_url.isnot(None)))
+
+
 def _load_all(db, user):
-    custs = [customer_dict(c) for c in rm_filter(db.query(CorpCustomer), user).all()]
+    query = _status_join(db.query(CorpCustomer, CorpLookup.operating_status))
+    custs = [dict(customer_dict(c), operating_status=status) for c, status in rm_filter(query, user)]
     ids = {c["customer_id"] for c in custs}
     monthly = defaultdict(list)
     for r in db.query(CorpMonthly).all():
@@ -79,6 +87,9 @@ def meta(user=Depends(current_user)):
             "segments": ["SME", "Middle", "Large"],
             "industries": sorted({c.industry for c in cs}),
             "provinces": sorted({c.province for c in cs}),
+            "operating_statuses": sorted(status for (status,) in rm_filter(
+                _status_join(db.query(CorpLookup.operating_status).select_from(CorpCustomer)), user
+            ).distinct() if status),
             "countries": sorted({c.investor_country for c in cs if c.investor_country}),
             "languages": LANG_NAMES,
             "lifecycles": [{"code": k, "name": v} for k, v in LIFECYCLES.items()],
@@ -153,7 +164,7 @@ def signals(limit: int = 8, user=Depends(current_user)):
 
 
 # ── customers ────────────────────────────────────────────────────────────────
-FILTER_KEYS = ("q", "segment", "ownership", "country", "industry", "province", "tier", "product", "risk", "rm", "lifecycle", "contact")
+FILTER_KEYS = ("q", "segment", "ownership", "country", "industry", "province", "tier", "product", "risk", "rm", "lifecycle", "contact", "operating_status")
 
 
 def apply_filters(items, f: dict):
@@ -162,6 +173,7 @@ def apply_filters(items, f: dict):
     country, industry, province = f.get("country"), f.get("industry"), f.get("province")
     tier, product, risk, rm, lifecycle = f.get("tier"), f.get("product"), f.get("risk"), f.get("rm"), f.get("lifecycle")
     contact = f.get("contact")
+    status = f.get("operating_status")
     ql = (q or "").lower()
     res = []
     for it in items:
@@ -175,6 +187,7 @@ def apply_filters(items, f: dict):
         has_contact = bool((c.get("contact_name") or "").strip())
         if (contact == "none" and has_contact) or (contact == "has" and not has_contact):
             continue
+        if status and (c.get("operating_status") or "__unknown__") != status: continue
         if segment and c["segment"] != segment: continue
         if ownership and c["ownership"] != ownership: continue
         if country and c["investor_country"] != country: continue
@@ -193,7 +206,7 @@ def list_customers(
     country: Optional[str] = None, industry: Optional[str] = None, province: Optional[str] = None,
     tier: Optional[str] = None, product: Optional[str] = None, risk: Optional[str] = None,
     sort: str = "priority", limit: int = Query(50, le=500), offset: int = 0, rm: Optional[str] = None,
-    lifecycle: Optional[str] = None, contact: Optional[str] = None,
+    lifecycle: Optional[str] = None, contact: Optional[str] = None, operating_status: Optional[str] = None,
     user=Depends(current_user),
 ):
     db = SessionLocal()
@@ -201,7 +214,7 @@ def list_customers(
         items = _items(db, user)
         res = apply_filters(items, dict(q=q, segment=segment, ownership=ownership, country=country, industry=industry,
                                         province=province, tier=tier, product=product, risk=risk, rm=rm, lifecycle=lifecycle,
-                                        contact=contact))
+                                        contact=contact, operating_status=operating_status))
         sort_customers(res, sort)
         return {"total": len(res), "limit": limit, "offset": offset,
                 "items": [_summary(it["c"], it["a"]) for it in res[offset:offset + limit]]}
@@ -225,6 +238,7 @@ def sort_customers(items, sort):
 class LookupSelection(BaseModel):
     filters: dict[str, str] = Field(default_factory=dict)
     sort: str = "priority"
+    start_id: str | None = None
     customer_ids: list[str] | None = Field(default=None, max_length=500)
 
 
@@ -234,6 +248,12 @@ def customer_lookup_queue(body: LookupSelection, user=Depends(current_user)):
     try:
         rows = apply_filters(_items(db, user), body.filters)
         sort_customers(rows, body.sort)
+        if body.start_id is not None:
+            first = get_customer_or_403(db, user, body.start_id)
+            if not MST_RE.fullmatch((first.tax_code or "").strip()):
+                raise HTTPException(422, "Doanh nghiệp đã chọn chưa có MST hợp lệ.")
+            start = next((i for i, row in enumerate(rows) if row["c"]["customer_id"] == body.start_id), None)
+            rows = rows[start:] if start is not None else [{"c": customer_dict(first)}]
         selected = set(body.customer_ids) if body.customer_ids is not None else None
         items = []
         skipped = 0
@@ -243,7 +263,7 @@ def customer_lookup_queue(body: LookupSelection, user=Depends(current_user)):
             if selected is not None and cid not in selected:
                 continue
             tax_code = (c["tax_code"] or "").strip()
-            if (c["contact_name"] or "").strip() or not MST_RE.fullmatch(tax_code):
+            if (body.start_id is None and (c["contact_name"] or "").strip()) or not MST_RE.fullmatch(tax_code):
                 skipped += 1
                 continue
             items.append({"customer_id": cid, "tax_code": tax_code, "name": c["name"]})
@@ -257,7 +277,7 @@ def export_customers(
     q: Optional[str] = None, segment: Optional[str] = None, ownership: Optional[str] = None,
     country: Optional[str] = None, industry: Optional[str] = None, province: Optional[str] = None,
     tier: Optional[str] = None, product: Optional[str] = None, risk: Optional[str] = None,
-    sort: str = "priority", rm: Optional[str] = None, lifecycle: Optional[str] = None, contact: Optional[str] = None,
+    sort: str = "priority", rm: Optional[str] = None, lifecycle: Optional[str] = None, contact: Optional[str] = None, operating_status: Optional[str] = None,
     user=Depends(current_user),
 ):
     """Xuất Excel đúng danh sách đang lọc (chỉ gồm khách hàng người dùng được phép xem)."""
@@ -273,14 +293,14 @@ def export_customers(
     try:
         res = apply_filters(_items(db, user), dict(q=q, segment=segment, ownership=ownership, country=country, industry=industry,
                                                    province=province, tier=tier, product=product, risk=risk, rm=rm,
-                                                   lifecycle=lifecycle, contact=contact))
+                                                   lifecycle=lifecycle, contact=contact, operating_status=operating_status))
         sort_customers(res, sort)
         cols = [("Mã KH", "customer_id"), ("Tên doanh nghiệp", "name"), ("Tên tiếng Trung", "name_zh"), ("Mã số thuế", "tax_code"),
                 ("Loại hình", "ownership"), ("Quốc gia đầu tư", "investor_country"), ("Ngành", "industry"), ("Tỉnh/TP", "province"),
                 ("Khu công nghiệp", "industrial_zone"), ("Số lao động", "employees"), ("Doanh thu (tỷ)", "annual_revenue_bn"),
                 ("Dư nợ (tỷ)", "loan_outstanding_bn"), ("CASA (tỷ)", "casa_balance_bn"), ("Nhập khẩu (triệu USD)", "import_usd_m"),
                 ("Xuất khẩu (triệu USD)", "export_usd_m"), ("Người liên hệ", "contact_name"), ("Chức danh", "contact_title"),
-                ("SĐT", "contact_phone"), ("Email", "contact_email"), ("CBBH phụ trách", "rm_name")]
+                ("SĐT", "contact_phone"), ("Email", "contact_email"), ("CBBH phụ trách", "rm_name"), ("Tình trạng hoạt động", "operating_status")]
         wb = Workbook(); ws = wb.active; ws.title = "Khách hàng"
         ws.append([h for h, _ in cols] + ["Hạng", "Điểm ưu tiên"])
         for cell in ws[1]:

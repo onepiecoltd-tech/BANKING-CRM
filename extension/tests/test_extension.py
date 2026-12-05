@@ -16,7 +16,7 @@ PROFILE = f"""<html><body><h1>{{mst}} - {LEGAL_NAME}</h1><table class="table-tax
 CRM = "<html><body>CRM</body></html>"
 LOOKUP_JS = """([mst,name]) => new Promise(res => {
   const id = 'x' + Math.random();
-  const timeout = setTimeout(() => res({status:'test_timeout'}), 68000);
+  const timeout = setTimeout(() => res({status:'test_timeout'}), 128000);
   addEventListener('message', e => { if (e.data?.channel === 'bankrm-ext' && e.data.type === 'response' && e.data.id === id) { clearTimeout(timeout); res(e.data.result); } });
   postMessage({channel: 'bankrm-crm', id, action: 'lookup', taxCode: mst, name}, location.origin);
 })"""
@@ -43,10 +43,10 @@ def lookup(handler):
         port = page.evaluate('''() => new Promise(resolve => {
           const id = 'connect';
           addEventListener('message', e => { if (e.data?.id === id && e.data.type === 'response') resolve(e.data.result); });
-          postMessage({channel:'bankrm-crm', id, action:'mst-60s-connect'}, location.origin);
+          postMessage({channel:'bankrm-crm', id, action:'mst-profile-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.7"
+        assert port and port["version"] == "1.1.9"
         return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, NAME])
     finally:
         ctx.close(); pw.stop()
@@ -135,8 +135,8 @@ def test_wrong_table_mst_rejected():
         return base(url)
     start = time.monotonic()
     result = lookup(route)
-    assert result["status"] == "error" and "60 giây" in result["message"]
-    assert 58 <= time.monotonic() - start <= 70
+    assert result["status"] == "error" and "90 giây" in result["message"]
+    assert 88 <= time.monotonic() - start <= 101
 
 
 def test_blocked_stops():
@@ -156,4 +156,54 @@ def test_verification_stops_the_lookup():
         return base(url)
     result = lookup(route)
     assert result["status"] == "blocked" and "xác minh" in result["message"]
-    assert len(opened) == 1 and time.monotonic() - opened[0] < 10
+    assert len(opened) == 1 and 28 <= time.monotonic() - opened[0] <= 35
+
+
+def test_waits_for_verification_then_fills_public_form():
+    submitted = []
+
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, """
+                <title>Just a moment</title><p id="challenge-form">Verify you are human</p>
+                <script>
+                  setTimeout(() => {
+                    document.title = 'Tra cứu mã số thuế';
+                    document.querySelector('#challenge-form').remove();
+                  }, 2200);
+                </script>
+            """ + registry_form()
+        if u.hostname == "masothue.com" and u.path == "/Search/":
+            submitted.append(parse_qs(u.query))
+            return 200, f'<a href="/{MST}-abc">Đúng mã</a>'
+        return base(url)
+
+    assert lookup(route)["status"] == "matched"
+    assert submitted == [{"q": [MST], "token": ["from-page"]}]
+
+def test_click_search_icon_and_read_visible_registry_fields():
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, f"""<form><input placeholder="Nhập mã số thuế, CMND, tên công ty">
+              <button type="button" onclick="if(this.form.elements[0].value==='{MST}')location.href='/{MST}-abc'">
+              <i class="fa fa-search"></i></button></form>"""
+        if u.hostname == "masothue.com":
+            html = PROFILE.format(mst=MST).replace('<a href="/p">SONG JUNHO</a>',
+                'SONG JUNHO<br>Ngoài ra, còn đại diện <a href="/other">Công ty khác</a>')
+            return 200, html.replace('</tbody>', """<tr><td>Giám đốc</td><td>TRẦN MINH</td></tr>
+              <tr><td>Địa chỉ Thuế</td><td>Địa chỉ đăng ký thuế</td></tr>
+              <tr><td>Loại hình DN</td><td>Công ty TNHH</td></tr></tbody>""")
+        return base(url)
+    result = lookup(route)
+    assert result["status"] == "matched"
+    assert result["representative"] == "SONG JUNHO" and result["director"] == "TRẦN MINH"
+    assert result["phone"] == "08 62859450"
+    assert result["businessType"] == "Công ty TNHH"
+    assert result["fields"]["Địa chỉ Thuế"] == "Địa chỉ đăng ký thuế"
+    assert result["operatingStatus"] == "Đang hoạt động"
