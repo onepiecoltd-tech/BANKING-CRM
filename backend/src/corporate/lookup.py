@@ -60,12 +60,13 @@ def _norm(v) -> str:
     v = unicodedata.normalize("NFD", str(v or "")).replace("đ", "d").replace("Đ", "D")
     words = re.sub(r"[^a-z0-9]+", " ", "".join(ch for ch in v if not unicodedata.combining(ch)).lower()).strip()
     words = re.sub(r"^(?:cong ty|cty) (?:trach nhiem huu han|tnhh)\b", "cong ty tnhh", words)
+    words = re.sub(r"^(?:cong ty|cty) (?:co phan|cp)\b", "cong ty co phan", words)
     return words.replace(" ", "")
 
 
 def same_name(a, b) -> bool:
     a, b = _norm(a), _norm(b)
-    return not a or not b or a == b or a in b or b in a
+    return bool(a and a == b)
 
 
 def allowed_source(raw: str, mst: str) -> bool:
@@ -74,9 +75,8 @@ def allowed_source(raw: str, mst: str) -> bool:
         u = urlparse(raw)
         if u.scheme != "https" or u.username or u.password or u.port:
             return False
-        return u.hostname in ("masothue.com", "www.masothue.com") and bool(
-            re.fullmatch(rf"/{re.escape(mst)}-[a-z0-9-]+/?", u.path, re.I)
-        )
+        match = re.fullmatch(r"/(\d{10}(?:-\d{3})?|\d{12})-[a-z0-9][a-z0-9-]*/?", u.path, re.I)
+        return u.hostname in ("masothue.com", "www.masothue.com") and bool(match and match[1] == mst)
     except ValueError:
         return False
 

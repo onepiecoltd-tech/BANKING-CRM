@@ -43,13 +43,21 @@ export function useCustomerLookup(filters: Record<string, string>, sort: string)
       const { items } = await corpX.lookupQueue({ filters, sort, start_id: id });
       let savedCount = 0;
       let missed = 0;
+      let lastMiss = "";
       for (const [index, item] of items.entries()) {
         if (signal.aborted) return;
         current = item.name + " · MST " + item.tax_code;
-        setMessage(`${index + 1}/${items.length} · ${current} · ${t("Đã lưu", "Saved")} ${savedCount}`);
+        setMessage(`${index + 1}/${items.length} · ${current} · ${t("Đã lưu", "Saved")} ${savedCount} · ${t("Chưa khớp", "Unmatched")} ${missed}` + lastMiss);
         const r = await extLookup(ext, item.tax_code, item.name, signal);
         if (signal.aborted) return;
         if (!r) throw new Error(t("Tiện ích hết thời gian phản hồi.", "Extension timed out."));
+        if (r.status === "blocked") throw new Error(r.message);
+        if (r.status !== "matched") {
+          missed++;
+          lastMiss = ` · ${t("Lượt chưa lấy được", "Unsuccessful lookup")} ${item.tax_code}: ${r.message || r.status}`;
+          continue;
+        }
+        if (r.taxCode !== item.tax_code) throw new Error(t("MST trả về khác MST đang tra.", "Tax code mismatch."));
         const saved = await corpX.lookupSave(item.customer_id, r, false, signal);
         if (signal.aborted) return;
         if (saved.status === "blocked") throw new Error(saved.message || t("Trang nguồn từ chối truy cập.", "Access denied by source."));
@@ -61,7 +69,7 @@ export function useCustomerLookup(filters: Record<string, string>, sort: string)
       }
       if (!signal.aborted) setMessage(t(
         `Đã tra xong · Đã lưu ${savedCount} · Chưa lấy được hồ sơ ${missed}.`,
-        `Lookup complete · Saved ${savedCount} · No profile imported ${missed}.`));
+        `Lookup complete · Saved ${savedCount} · No profile imported ${missed}.`) + lastMiss);
     } catch (error) {
       if (!signal.aborted) setMessage([current, error instanceof Error ? error.message : String(error)].filter(Boolean).join(" · "));
     } finally {
