@@ -47,13 +47,31 @@ async function openSearch(code, deadline) {
 const norm = value => String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
   .replace(/[đĐ]/g, 'd').toLowerCase()
   .replace(/[^a-z0-9]+/g, ' ').trim()
-  .replace(/^(?:cong ty|cty) (?:trach nhiem huu han|tnhh)\b/, 'cong ty tnhh')
-  .replace(/^(?:cong ty|cty) (?:co phan|cp)\b/, 'cong ty co phan')
+  .replace(/\bcong ty\b/g, 'cty')
+  .replace(/\btrach nhiem huu han\b/g, 'tnhh')
+  .replace(/\bco phan\b/g, 'cp')
   .replace(/[^a-z0-9]/g, '');
-const sameName = (a, b) => {
+
+function sameName(a, b) {
   const left = norm(a), right = norm(b);
-  return Boolean(left && right && left === right);
-};
+  if (!left || !right) return false;
+  if (left === right) return true;
+  const limit = Math.floor(Math.max(left.length, right.length) / 5);
+  if (Math.abs(left.length - right.length) > limit) return false;
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= left.length; i++) {
+    const current = [i];
+    let minimum = i;
+    for (let j = 1; j <= right.length; j++) {
+      const cost = left[i - 1] === right[j - 1] ? 0 : 1;
+      current[j] = Math.min(current[j - 1] + 1, previous[j] + 1, previous[j - 1] + cost);
+      minimum = Math.min(minimum, current[j]);
+    }
+    if (minimum > limit) return false;
+    previous = current;
+  }
+  return previous[right.length] <= limit;
+}
 
 
 async function lookup(code, name, deadline, hardDeadline, signal) {

@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from rapidfuzz.distance import Levenshtein
 from sqlalchemy import Column, DateTime, String, Text, JSON, inspect, text
 
 from src.accounts.deps import client_ip, current_user
@@ -60,14 +61,21 @@ def _clean(s) -> str:
 def _norm(v) -> str:
     v = unicodedata.normalize("NFD", str(v or "")).replace("đ", "d").replace("Đ", "D")
     words = re.sub(r"[^a-z0-9]+", " ", "".join(ch for ch in v if not unicodedata.combining(ch)).lower()).strip()
-    words = re.sub(r"^(?:cong ty|cty) (?:trach nhiem huu han|tnhh)\b", "cong ty tnhh", words)
-    words = re.sub(r"^(?:cong ty|cty) (?:co phan|cp)\b", "cong ty co phan", words)
+    words = re.sub(r"\bcong ty\b", "cty", words)
+    words = re.sub(r"\btrach nhiem huu han\b", "tnhh", words)
+    words = re.sub(r"\bco phan\b", "cp", words)
     return words.replace(" ", "")
 
 
 def same_name(a, b) -> bool:
-    a, b = _norm(a), _norm(b)
-    return bool(a and a == b)
+    left, right = _norm(a), _norm(b)
+    if not left or not right:
+        return False
+    if left == right:
+        return True
+    # A similarity of at least 80% allows one edit per five characters.
+    limit = max(len(left), len(right)) // 5
+    return Levenshtein.distance(left, right, score_cutoff=limit) <= limit
 
 
 def allowed_source(raw: str, mst: str) -> bool:
@@ -136,7 +144,7 @@ def validate_result(c: CorpCustomer, body: ResultIn) -> dict:
     if status != "matched":
         return res
     reasons = []
-    if _clean(body.taxCode) != mst:
+    if not MST_RE.fullmatch(mst) or _clean(body.taxCode) != mst:
         reasons.append("MST trên hồ sơ không trùng MST của khách")
     if not body.name or not same_name(c.name, body.name):
         reasons.append(f"tên trên hồ sơ ('{_clean(body.name)[:80]}') khác tên khách")
