@@ -53,7 +53,8 @@
   let preparedInput;
   let formSubmitted = false;
   function searchRegistry(code, deadline) {
-    if (formSubmitted || Date.now() >= deadline) return;
+    if (formSubmitted) return 'submitted';
+    if (Date.now() >= deadline) return 'missing';
     const input = [...document.querySelectorAll('input[name="q"], input[placeholder]')].find(el => {
       if (!['text', 'search', 'tel'].includes(el.type) || !visible(el) || el.disabled || el.readOnly || !el.form) return false;
       const action = new URL(el.form.action, location.href);
@@ -61,22 +62,28 @@
         ['', '_self'].includes(el.form.target.toLowerCase()) &&
         (el.name === 'q' || /mã số thuế/i.test(el.placeholder));
     });
-    if (!input) return;
+    if (!input) return 'missing';
     if (preparedInput !== input || input.value !== code) {
       preparedInput = input;
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, code);
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
-      return;
+      return 'filled';
     }
     const form = input.form;
     const token = form.querySelector('input[type="hidden"][name="token"]');
-    if (document.readyState === 'loading' || (token && !token.value)) return;
-    const submit = [...form.elements].find(el => el.type === 'submit' && visible(el) && !el.matches(':disabled') &&
+    if (document.readyState === 'loading' || (token && !token.value)) return 'filled';
+    const submitters = [...form.elements].filter(el => el.type === 'submit' || el.type === 'image');
+    const submit = submitters.find(el => visible(el) && !el.matches(':disabled') &&
       !el.hasAttribute('formaction') && !el.hasAttribute('formtarget'));
-    if (!submit) return;
+    if (!submit && submitters.length) return 'filled';
     formSubmitted = true;
-    submit.click();
+    setTimeout(() => {
+      if (Date.now() >= deadline || pageState() !== 'ready' || !form.isConnected || input.value !== code) return;
+      if (submit) submit.click();
+      else form.requestSubmit();
+    }, 0);
+    return 'submitted';
   }
 
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -93,8 +100,9 @@
       page.profile = window.__plh_mst.profile({ taxCode: msg.code });
     } else if (state === 'ready' && msg.useRegistry && mstSources.isRegistry(href)) {
       const path = location.pathname;
-      if (path === '/') searchRegistry(msg.code, msg.deadline);
+      if (path === '/') page.registryStep = searchRegistry(msg.code, msg.deadline);
       if (/^\/search\/?$/i.test(path)) {
+        page.registryStep = 'results';
         page.link = resultLink(msg.code);
         page.empty = /không (?:tìm thấy|có) (?:kết quả|doanh nghiệp)/i.test(clean(document.body?.innerText));
       }

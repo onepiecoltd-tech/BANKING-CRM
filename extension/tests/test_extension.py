@@ -6,9 +6,10 @@ from playwright.sync_api import sync_playwright
 
 EXT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "coccoc-mst"))
 CHROME = os.getenv("CHROME")
-MST = "0313277810"
-NAME = "CÔNG TY TNHH MTV DAEYOUNG ELECTRONICS VINA"
-PROFILE = f"""<html><body><h1>{{mst}} - {NAME}</h1><table class="table-taxinfo"><thead><tr><th colspan=2>{NAME}</th></tr></thead><tbody>
+MST = "0305338192"
+NAME = "CTY TNHH PEPPERL+FUCHS (VIỆT NAM)"
+LEGAL_NAME = "CÔNG TY TRÁCH NHIỆM HỮU HẠN PEPPERL+FUCHS (VIỆT NAM)"
+PROFILE = f"""<html><body><h1>{{mst}} - {LEGAL_NAME}</h1><table class="table-taxinfo"><thead><tr><th colspan=2>{LEGAL_NAME}</th></tr></thead><tbody>
 <tr><td>Mã số thuế</td><td>{{mst}}</td></tr><tr><td>Địa chỉ</td><td>Lô HT-2-1 Đường D2</td></tr>
 <tr><td>Người đại diện</td><td><a href="/p">SONG JUNHO</a></td></tr><tr><td>Điện thoại</td><td>08 62859450 Ẩn số điện thoại</td></tr>
 <tr><td>Tình trạng</td><td>Đang hoạt động</td></tr></tbody></table></body></html>"""
@@ -42,10 +43,10 @@ def lookup(handler):
         port = page.evaluate('''() => new Promise(resolve => {
           const id = 'connect';
           addEventListener('message', e => { if (e.data?.id === id && e.data.type === 'response') resolve(e.data.result); });
-          postMessage({channel:'bankrm-crm', id, action:'mst-exact-connect'}, location.origin);
+          postMessage({channel:'bankrm-crm', id, action:'mst-status-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.4"
+        assert port and port["version"] == "1.1.5"
         return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, NAME])
     finally:
         ctx.close(); pw.stop()

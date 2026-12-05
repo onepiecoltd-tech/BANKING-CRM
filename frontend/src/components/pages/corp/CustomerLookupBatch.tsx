@@ -83,7 +83,7 @@ export function CustomerLookupBatch({ selection }: { selection?: Selection }) {
           )}
           {progress.skipped > 0 && <>{t("Bỏ qua", "Skipped")} {progress.skipped} · </>}
           {running && progress.current ? progress.current : message}
-          {needsExtension && <a className="ml-2 underline" href={MST_PACKAGE} download>{t("Tải tiện ích 1.1.4", "Download extension 1.1.4")}</a>}
+          {needsExtension && <a className="ml-2 underline" href={MST_PACKAGE} download>{t("Tải tiện ích 1.1.5", "Download extension 1.1.5")}</a>}
           {running && progress.current && (
             <p>{t("Đang tìm trên Cốc Cốc và đọc hồ sơ đúng MST trên masothue.com. Mỗi lượt tối đa 30 giây.",
               "Searching Cốc Cốc for the matching masothue.com profile. Each lookup waits up to 30 seconds.")}</p>
