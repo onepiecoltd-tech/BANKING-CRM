@@ -56,11 +56,13 @@
     if (formSubmitted) return 'submitted';
     if (Date.now() >= deadline) return 'missing';
     const input = [...document.querySelectorAll('input[name="q"], input[placeholder]')].find(el => {
-      if (!['text', 'search', 'tel'].includes(el.type) || !visible(el) || el.disabled || el.readOnly || !el.form) return false;
+      if (!['text', 'search', 'tel'].includes(el.type) || !visible(el) || el.disabled || el.readOnly) return false;
+      if (/mã số thuế/i.test(el.placeholder)) return true;
+      if (!el.form) return false;
       const action = new URL(el.form.action, location.href);
       return action.origin === location.origin && /^\/search\/?$/i.test(action.pathname) &&
         ['', '_self'].includes(el.form.target.toLowerCase()) &&
-        (el.name === 'q' || /mã số thuế/i.test(el.placeholder));
+        el.name === 'q';
     });
     if (!input) return 'missing';
     if (preparedInput !== input || input.value !== code) {
@@ -71,6 +73,10 @@
       return 'filled';
     }
     const form = input.form;
+    if (!form) return 'filled';
+    const action = new URL(form.action, location.href);
+    if (action.origin !== location.origin || !/^\/search\/?$/i.test(action.pathname) ||
+        !['', '_self'].includes(form.target.toLowerCase())) return 'filled';
     const token = form.querySelector('input[type="hidden"][name="token"]');
     if (document.readyState === 'loading' || (token && !token.value)) return 'filled';
     const submitters = [...form.elements].filter(el => el.type === 'submit' || el.type === 'image');
@@ -100,7 +106,7 @@
       page.profile = window.__plh_mst.profile({ taxCode: msg.code });
     } else if (state === 'ready' && msg.useRegistry && mstSources.isRegistry(href)) {
       const path = location.pathname;
-      if (path === '/') page.registryStep = searchRegistry(msg.code, msg.deadline);
+      if (path === '/' && msg.fillRegistry) page.registryStep = searchRegistry(msg.code, msg.deadline);
       if (/^\/search\/?$/i.test(path)) {
         page.registryStep = 'results';
         page.link = resultLink(msg.code);

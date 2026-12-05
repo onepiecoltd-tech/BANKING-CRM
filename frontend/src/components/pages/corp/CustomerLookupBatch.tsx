@@ -44,7 +44,7 @@ export function CustomerLookupBatch({ selection }: { selection?: Selection }) {
         counts.current = current;
         setProgress({ ...counts });
         const result = await extLookup(ext, item.tax_code, item.name);
-        if (!result) throw new Error(t("Tiện ích chưa phản hồi sau 60 giây.", "The lookup extension did not respond within 60 seconds."));
+        if (!result) throw new Error(t("Tiện ích đã hết thời gian phản hồi.", "The lookup extension did not respond before the deadline."));
         const saved = await corpX.lookupSave(item.customer_id, result, true);
         counts.done++;
         if (saved.filled?.length) counts.updated++;
@@ -83,10 +83,10 @@ export function CustomerLookupBatch({ selection }: { selection?: Selection }) {
           )}
           {progress.skipped > 0 && <>{t("Bỏ qua", "Skipped")} {progress.skipped} · </>}
           {running && progress.current ? progress.current : message}
-          {needsExtension && <a className="ml-2 underline" href={MST_PACKAGE} download>{t("Tải tiện ích 1.1.7", "Download extension 1.1.7")}</a>}
+          {needsExtension && <a className="ml-2 underline" href={MST_PACKAGE} download>{t("Tải tiện ích 1.1.8", "Download extension 1.1.8")}</a>}
           {running && progress.current && (
-            <p>{t("Đang tìm trên Cốc Cốc và đọc hồ sơ đúng MST trên masothue.com. Mỗi lượt tối đa 60 giây.",
-              "Searching Cốc Cốc for the matching masothue.com profile. Each lookup waits up to 60 seconds.")}</p>
+            <p>{t("Đang tìm trên Cốc Cốc và đọc hồ sơ đúng MST trên masothue.com. Mỗi lượt tối đa 90 giây, thêm tối đa 30 giây nếu cần xác minh.",
+              "Searching Cốc Cốc for the matching masothue.com profile. Each lookup waits up to 90 seconds, with 30 extra seconds for manual verification.")}</p>
           )}
         </div>
       )}

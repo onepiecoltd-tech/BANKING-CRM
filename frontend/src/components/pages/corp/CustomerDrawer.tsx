@@ -129,7 +129,7 @@ function MstLookup({ id, taxCode, name }: { id: string; taxCode: string; name: s
       setNoExt(false);
       const ext = await connectLookup().catch((error) => { setNoExt(true); throw error; });
       const r = await extLookup(ext, taxCode, name);
-      if (!r) throw new Error(t("Tiện ích không phản hồi sau 60 giây.", "Extension did not respond within 60 seconds."));
+      if (!r) throw new Error(t("Tiện ích đã hết thời gian phản hồi.", "Extension did not respond before the deadline."));
       return corpX.lookupSave(id, r);
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["corp"] }); },
@@ -139,7 +139,7 @@ function MstLookup({ id, taxCode, name }: { id: string; taxCode: string; name: s
     <div className="text-right">
       <Btn onClick={() => run.mutate()} disabled={run.isPending}>{run.isPending ? t("Đang tra trên Mã Số Thuế…", "Looking up…") : t("Tra cứu theo MST", "Look up by tax code")}</Btn>
       {run.error && <div role="alert" className="text-[11px] text-destructive mt-1 max-w-[340px] ml-auto">{(run.error as Error).message}</div>}
-      {noExt && <div className="flex justify-end gap-3 text-xs underline"><a href={MST_PACKAGE} download>{t("Tải tiện ích 1.1.7", "Download extension 1.1.7")}</a><a href="https://masothue.com/" target="_blank" rel="noreferrer">{t("Tra thủ công", "Manual lookup")}</a></div>}
+      {noExt && <div className="flex justify-end gap-3 text-xs underline"><a href={MST_PACKAGE} download>{t("Tải tiện ích 1.1.8", "Download extension 1.1.8")}</a><a href="https://masothue.com/" target="_blank" rel="noreferrer">{t("Tra thủ công", "Manual lookup")}</a></div>}
       {!run.error && r && r.status !== "none" && (
         <div className="text-[11px] text-muted-foreground mt-1 max-w-[340px] ml-auto">
           {r.status === "matched" ? (
