@@ -19,3 +19,10 @@ def test_fuzzy_name_requires_exact_tax_code():
     assert validate_result(customer, result)["status"] == "matched"
     result.taxCode += "-001"
     assert validate_result(customer, result)["status"] == "not_found"
+
+
+def test_registered_name_and_business_type_aliases():
+    assert same_name("CTY CP Bột Giặt LIX", "Công ty Cổ phần LIX")
+    assert same_name("CTY TNHH Hùng Phú", "CTY CP Hùng Phú")
+    assert not same_name("CTY CP Bột Giặt LIXA", "Công ty Cổ phần LIX")
+    assert not same_name("CTY TNHH Hùng Phú", "CTY CP Hưng Thành")

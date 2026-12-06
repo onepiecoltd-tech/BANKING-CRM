@@ -64,11 +64,19 @@ def _norm(v) -> str:
     words = re.sub(r"\bcong ty\b", "cty", words)
     words = re.sub(r"\btrach nhiem huu han\b", "tnhh", words)
     words = re.sub(r"\bco phan\b", "cp", words)
-    return words.replace(" ", "")
+    return words
 
 
 def same_name(a, b) -> bool:
-    left, right = _norm(a), _norm(b)
+    left_words, right_words = _norm(a), _norm(b)
+    # Ignore a leading legal form, while keeping the registered name intact.
+    left_core = re.sub(r"^(?:cty )?(?:tnhh|cp) ", "", left_words)
+    right_core = re.sub(r"^(?:cty )?(?:tnhh|cp) ", "", right_words)
+    if left_core and right_core and (left_core == right_core or
+        (min(len(left_core), len(right_core)) >= 3 and
+         (left_core == "bot giat " + right_core or right_core == "bot giat " + left_core))):
+        return True
+    left, right = left_words.replace(" ", ""), right_words.replace(" ", "")
     if not left or not right:
         return False
     if left == right:

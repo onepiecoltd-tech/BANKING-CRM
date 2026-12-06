@@ -46,7 +46,7 @@ def lookup(handler, name=NAME):
           postMessage({channel:'bankrm-crm', id, action:'mst-manual-search-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.14"
+        assert port and port["version"] == "1.1.16"
         return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, name])
     finally:
         ctx.close(); pw.stop()
@@ -278,7 +278,7 @@ def test_manual_click_when_registry_ignores_automatic_clicks():
               postMessage({channel:'bankrm-crm', id:'manual', action:'lookup', taxCode:mst, name}, location.origin);
             }""", [MST, NAME])
         source = opened.value
-        source.get_by_role("status").filter(has_text="bấm kính lúp").wait_for(timeout=4000)
+        source.get_by_role("status").filter(has_text="đã kích hoạt nút tìm").wait_for(timeout=4000)
         source.get_by_role("button", name="Tìm kiếm").click()
         source.wait_for_url(f"https://masothue.com/{MST}-abc")
         assert page.evaluate("window.manualResult")["status"] == "matched"
@@ -315,3 +315,14 @@ def test_coccoc_registry_magnifier_inside_submit_button():
     result = lookup(route)
     assert result["status"] == "matched"
     assert result["taxCode"] == MST
+
+
+def test_registry_legal_form_and_product_descriptor_aliases():
+    for crm_name, registered in [
+        ("CTY CP Bột Giặt LIX", "Công ty Cổ phần LIX"),
+        ("CTY TNHH Hùng Phú", "CTY CP Hùng Phú"),
+    ]:
+        def route(url):
+            status, html = base(url)
+            return status, html.replace(LEGAL_NAME, registered)
+        assert lookup(route, crm_name)["status"] == "matched"
