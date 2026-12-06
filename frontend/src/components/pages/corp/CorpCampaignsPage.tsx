@@ -2,7 +2,7 @@ import { dateKey } from "@/lib/deadlines";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Rocket, Plus, Copy, Check, Send, Trash2, ChevronLeft, CheckCircle2, PlayCircle } from "lucide-react";
+import { Rocket, Plus, Copy, Download, Check, Send, Trash2, ChevronLeft, CheckCircle2, PlayCircle } from "lucide-react";
 import { corpX, type CampaignRow, type CampaignTarget } from "@/lib/corpApiExt";
 import { t } from "@/lib/i18n";
 import { PageHeader, Card, Btn, ErrBox, Pill, Spinner, Stat, inputCls, fmtDateTime, copyText, LANG_LABEL, CHANNEL_LABEL } from "./shared";
@@ -78,6 +78,21 @@ function CampaignDetail({ id, onBack }: { id: number; onBack: () => void }) {
   const setStatus = useMutation({ mutationFn: ({ tid, status }: { tid: number; status: string }) => corpX.setTarget(id, tid, status), onSuccess: refresh });
   const sent = useMutation({ mutationFn: (tid: number) => corpX.targetSent(id, tid), onSuccess: refresh });
   const setCamp = useMutation({ mutationFn: (s: string) => corpX.setCampaign(id, s), onSuccess: refresh });
+  const sellbird = useMutation({
+    mutationFn: async () => {
+      const response = await fetch(`/api/corp/campaigns/${id}/sellbird/export`, { method: "POST" });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail || t("Không xuất được danh sách Sellbird", "Could not export Sellbird list"));
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `sellbird-${id}.csv`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    },
+  });
   const del = useMutation({ mutationFn: () => corpX.deleteCampaign(id), onSuccess: () => { refresh(); onBack(); } });
 
   if (isLoading || !data) return <div className="space-y-4"><Btn onClick={onBack}><ChevronLeft className="w-3.5 h-3.5" /> {t("Quay lại", "Back")}</Btn>{error ? <ErrBox error={error} /> : <Spinner />}</div>;
@@ -94,6 +109,11 @@ function CampaignDetail({ id, onBack }: { id: number; onBack: () => void }) {
           <div className="min-w-0"><h1 className="text-xl font-display font-semibold truncate">{c.name}</h1><div className="text-xs text-muted-foreground">{c.product_name} · {CHANNEL_LABEL(c.channel)} · {FW_SHORT[c.framework] ?? c.framework} · {t("tạo bởi", "by")} {c.owner_rm ?? c.owner} · {fmtDateTime(c.created_at)}</div></div>
         </div>
         <div className="flex gap-2">
+          {data.can_manage && c.channel === "email" && c.status === "Đang chạy" && (
+            <Btn disabled={sellbird.isPending} onClick={() => sellbird.mutate()}>
+              <Download className="w-3.5 h-3.5" /> {t("Xuất CSV cho Sellbird", "Export Sellbird CSV")}
+            </Btn>
+          )}
           <Pill tone={c.status === "Đang chạy" ? "primary" : "success"}>{c.status}</Pill>
           {data.can_manage && <>{c.status === "Đang chạy" ? <Btn onClick={() => setCamp.mutate("Hoàn tất")}><CheckCircle2 className="w-3.5 h-3.5" /> {t("Hoàn tất", "Complete")}</Btn> : <Btn onClick={() => setCamp.mutate("Đang chạy")}><PlayCircle className="w-3.5 h-3.5" /> {t("Mở lại", "Reopen")}</Btn>}
           <Btn kind="danger" onClick={() => { if (window.confirm(t("Xóa chiến dịch này? (Lịch sử tin nhắn đã ghi vẫn được giữ)", "Delete this campaign? (Logged messages are kept)"))) del.mutate(); }}><Trash2 className="w-3.5 h-3.5" /></Btn></>}
@@ -105,7 +125,7 @@ function CampaignDetail({ id, onBack }: { id: number; onBack: () => void }) {
       <Card title={t("Danh sách khách hàng", "Targets")} right={
         <select className={`${inputCls} text-xs py-1`} value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">{t("Mọi trạng thái", "All statuses")}</option>{statuses.map((s) => <option key={s} value={s}>{s} ({c.counts[s] ?? 0})</option>)}</select>
       }>
-        <ErrBox error={setStatus.error ?? sent.error ?? setCamp.error ?? del.error} />
+        <ErrBox error={setStatus.error ?? sent.error ?? setCamp.error ?? del.error ?? sellbird.error} />
         <div className="divide-y divide-border/60">
           {!rows.length && <p className="p-3 text-sm text-muted-foreground">{t("Không có doanh nghiệp ở bước này.", "No companies at this stage.")}</p>}
           {rows.map((tg) => (

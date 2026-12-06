@@ -26,7 +26,7 @@ def _fold(s: str) -> str:
 
 
 INTENT_RULES = [  # thứ tự = độ ưu tiên
-    ("optout", ["dung nhan", "dung nhan tin", "khong nhan tin", "ngung gui", "xoa so", "dung lien he", "khong lien he nua", "unsubscribe",
+    ("optout", ["dung nhan", "dung nhan tin", "khong nhan tin", "ngung gui", "xoa so", "dung lien he", "ngung lien he", "khong lien he nua", "unsubscribe",
                 "stop messaging", "do not contact", "don't contact", "remove me", "别发", "不要再发", "不用再联系", "请勿打扰", "退订"]),
     ("meeting", ["hen gap", "gap truc tiep", "den van phong", "sap xep lich", "dat lich", "goi lai", "lien he lai", "meeting", "call me", "call back",
                  "schedule a call", "let's meet", "约", "见面", "电话沟通", "回电话", "面谈"]),

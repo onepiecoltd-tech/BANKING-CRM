@@ -61,8 +61,9 @@ app.add_middleware(
 )
 
 app.middleware("http")(auth_middleware)   # mọi /api/* (trừ health/auth) đều yêu cầu đăng nhập
-from src.channels import inbox, telegram, scheduler as channel_scheduler
+from src.channels import inbox, sellbird, telegram, scheduler as channel_scheduler
 app.include_router(inbox.router)
+app.include_router(sellbird.router)
 app.include_router(telegram.router)
 app.include_router(accounts_router)
 app.include_router(branch_router)
