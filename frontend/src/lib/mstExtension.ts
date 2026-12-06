@@ -31,6 +31,9 @@ function call<T>(action: string, extra: Record<string, unknown>, timeoutMs: numb
 export async function connectLookup(): Promise<LookupExtension> {
   const ext = await call<LookupExtension>("mst-manual-search-connect", {}, 1500);
   if (ext?.extensionId && ext.version) return ext;
+  // The archived Lead Hunter trial predates the newer connection message.
+  const trial = await call<LookupExtension>("mst-status-connect", {}, 1000);
+  if (trial?.extensionId && trial.version === "1.1.6") return trial;
   const old = await call<{ version?: string }>("ping", {}, 1000);
   throw new Error(old?.version
     ? `CRM nhận được tiện ích phiên bản ${old.version}. Hãy cập nhật lên 1.1.17 và tải lại tab CRM.`
