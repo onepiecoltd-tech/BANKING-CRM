@@ -5,7 +5,7 @@ export interface ExtResult {
   representative?: string; address?: string; operatingStatus?: string; phone?: string; sourceURL?: string;
 }
 
-export const MST_PACKAGE = "/downloads/Craftbyte-tra-cuu-MST-1.1.17.zip";
+export const MST_PACKAGE = "/downloads/Craftbyte-tra-cuu-MST-1.1.18.zip";
 export interface LookupExtension { version: string; extensionId: string }
 const pending = new Map<string, (r: unknown) => void>();
 
@@ -29,18 +29,15 @@ function call<T>(action: string, extra: Record<string, unknown>, timeoutMs: numb
 }
 
 export async function connectLookup(): Promise<LookupExtension> {
-  const ext = await call<LookupExtension>("mst-manual-search-connect", {}, 1500);
+  const ext = await call<LookupExtension>("mst-profile-only-connect", {}, 1500);
   if (ext?.extensionId && ext.version) return ext;
-  // The archived Lead Hunter trial predates the newer connection message.
-  const trial = await call<LookupExtension>("mst-status-connect", {}, 1000);
-  if (trial?.extensionId && trial.version === "1.1.6") return trial;
   const old = await call<{ version?: string }>("ping", {}, 1000);
   throw new Error(old?.version
-    ? `CRM nhận được tiện ích phiên bản ${old.version}. Hãy cập nhật lên 1.1.17 và tải lại tab CRM.`
+    ? `CRM nhận được tiện ích phiên bản ${old.version}. Hãy cập nhật lên 1.1.18 và tải lại tab CRM.`
     : "CRM chưa kết nối được tiện ích. Kiểm tra tiện ích đã bật và có quyền chạy trên trang CRM, sau đó tải lại tab.");
 }
 
-const LOOKUP_TIMEOUT_MS = 90_000 + 30_000;
+const LOOKUP_TIMEOUT_MS = 32_000;
 
 export async function extLookup(ext: LookupExtension, taxCode: string, name: string, signal: AbortSignal) {
   const deadline = Date.now() + LOOKUP_TIMEOUT_MS;

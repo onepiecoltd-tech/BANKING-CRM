@@ -50,7 +50,11 @@ export function useCustomerLookup(filters: Record<string, string>, sort: string)
         setMessage(`${index + 1}/${items.length} · ${current} · ${t("Đã lưu", "Saved")} ${savedCount} · ${t("Chưa khớp", "Unmatched")} ${missed}` + lastMiss);
         const r = await extLookup(ext, item.tax_code, item.name, signal);
         if (signal.aborted) return;
-        if (!r) throw new Error(t("Tiện ích hết thời gian phản hồi.", "Extension timed out."));
+        if (!r) {
+          missed++;
+          lastMiss = ` · MST ${item.tax_code} · ${t("Tiện ích hết thời gian phản hồi", "Extension timed out")}`;
+          continue;
+        }
         if (r.status === "blocked") throw new Error(r.message);
         if (r.status !== "matched") {
           missed++;
