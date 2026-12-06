@@ -43,10 +43,10 @@ def lookup(handler, name=NAME):
         port = page.evaluate('''() => new Promise(resolve => {
           const id = 'connect';
           addEventListener('message', e => { if (e.data?.id === id && e.data.type === 'response') resolve(e.data.result); });
-          postMessage({channel:'bankrm-crm', id, action:'mst-profile-only-connect'}, location.origin);
+          postMessage({channel:'bankrm-crm', id, action:'mst-form-skip-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.18"
+        assert port and port["version"] == "1.1.19"
         return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, name])
     finally:
         ctx.close(); pw.stop()
@@ -84,13 +84,48 @@ def test_results_skip_wrong_domain_and_branch():
     assert lookup(route)["status"] == "matched"
 
 
-def test_missing_result_skips_without_using_registry_form():
+def test_no_results():
     def route(url):
-        if urlsplit(url).hostname == "coccoc.com":
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
             return 200, "Không có kết quả"
-        assert urlsplit(url).hostname == "127.0.0.1", url
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, registry_form()
+        if u.hostname == "masothue.com" and u.path == "/Search/":
+            return 200, "Không tìm thấy doanh nghiệp"
         return base(url)
     assert lookup(route)["status"] == "not_found"
+
+
+def registry_form():
+    return """<form action="/Search/">
+      <input name="q" placeholder="Nhập mã số thuế, CMND, tên công ty">
+      <input name="token" type="hidden">
+      <button type="submit">Tìm</button>
+    </form><script>
+      document.querySelector('[name=q]').oninput = () => {
+        document.querySelector('[name=token]').value = 'from-page';
+      }
+    </script>"""
+
+
+def test_wrong_coccoc_result_uses_masothue_form():
+    visited = []
+
+    def route(url):
+        u = urlsplit(url)
+        visited.append((u.hostname, u.path))
+        if u.hostname == "coccoc.com":
+            return 200, '<p>Có 21 kết quả</p><a href="https://masothue.com/0305481192-001-van-phong">Doanh nghiệp khác</a>'
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, registry_form()
+        if u.hostname == "masothue.com" and u.path == "/Search/":
+            assert parse_qs(u.query) == {"q": [MST], "token": ["from-page"]}
+            return 200, f'<a href="/0305481192-001-van-phong">Sai mã</a><a href="/{MST}-abc">Đúng mã</a>'
+        return base(url)
+
+    assert lookup(route)["status"] == "matched"
+    assert [path for host, path in visited if host == "masothue.com"] == ["/", "/Search/", f"/{MST}-abc"]
 
 
 def test_wrong_table_mst_rejected():
@@ -100,9 +135,8 @@ def test_wrong_table_mst_rejected():
         return base(url)
     start = time.monotonic()
     result = lookup(route)
-    assert result["status"] == "error"
-    assert "taxCode" not in result
-    assert 27 <= time.monotonic() - start <= 36
+    assert result["status"] == "error" and "90 giây" in result["message"]
+    assert 88 <= time.monotonic() - start <= 101
 
 
 def test_blocked_stops():
@@ -113,6 +147,85 @@ def test_blocked_stops():
     assert lookup(route)["status"] == "blocked"
 
 
+def test_verification_stops_the_lookup():
+    opened = []
+    def route(url):
+        if urlsplit(url).hostname == "coccoc.com":
+            opened.append(time.monotonic())
+            return 200, "<title>Just a moment</title><body>Verify you are human</body>"
+        return base(url)
+    result = lookup(route)
+    assert result["status"] == "blocked" and "xác minh" in result["message"]
+    assert len(opened) == 1 and 28 <= time.monotonic() - opened[0] <= 35
+
+
+def test_waits_for_verification_then_fills_public_form():
+    submitted = []
+
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, """
+                <title>Just a moment</title><p id="challenge-form">Verify you are human</p>
+                <script>
+                  setTimeout(() => {
+                    document.title = 'Tra cứu mã số thuế';
+                    document.querySelector('#challenge-form').remove();
+                  }, 2200);
+                </script>
+            """ + registry_form()
+        if u.hostname == "masothue.com" and u.path == "/Search/":
+            submitted.append(parse_qs(u.query))
+            return 200, f'<a href="/{MST}-abc">Đúng mã</a>'
+        return base(url)
+
+    assert lookup(route)["status"] == "matched"
+    assert submitted == [{"q": [MST], "token": ["from-page"]}]
+
+def test_click_search_icon_and_read_visible_registry_fields():
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, f"""<form><input placeholder="Nhập mã số thuế, CMND, tên công ty">
+              <button type="button" onclick="if(this.form.elements[0].value==='{MST}')location.href='/{MST}-abc'">
+              <i class="fa fa-search"></i></button></form>"""
+        if u.hostname == "masothue.com":
+            html = PROFILE.format(mst=MST).replace('<a href="/p">SONG JUNHO</a>',
+                'SONG JUNHO<br>Ngoài ra, còn đại diện <a href="/other">Công ty khác</a>')
+            return 200, html.replace('</tbody>', """<tr><td>Giám đốc</td><td>TRẦN MINH</td></tr>
+              <tr><td>Địa chỉ Thuế</td><td>Địa chỉ đăng ký thuế</td></tr>
+              <tr><td>Loại hình DN</td><td>Công ty TNHH</td></tr></tbody>""")
+        return base(url)
+    result = lookup(route)
+    assert result["status"] == "matched"
+    assert result["representative"] == "SONG JUNHO" and result["director"] == "TRẦN MINH"
+    assert result["phone"] == "08 62859450"
+    assert result["businessType"] == "Công ty TNHH"
+    assert result["fields"]["Địa chỉ Thuế"] == "Địa chỉ đăng ký thuế"
+    assert result["operatingStatus"] == "Đang hoạt động"
+
+
+def test_stale_search_link_recovers_via_registry():
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, f'<a href="https://masothue.com/{MST}-old">Hồ sơ cũ</a>'
+        if u.path == f"/{MST}-old":
+            return 404, "Không tìm thấy trang"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, registry_form()
+        if u.path == "/Search/":
+            assert parse_qs(u.query)["q"] == [MST]
+            return 200, f'<a href="/{MST}-abc">Hồ sơ mới</a>'
+        return base(url)
+
+    result = lookup(route)
+    assert result["status"] == "matched" and result["sourceURL"].endswith(f"/{MST}-abc")
+
 def test_abbreviations_and_approximate_company_name():
     def route(url):
         status, html = base(url)
@@ -120,6 +233,88 @@ def test_abbreviations_and_approximate_company_name():
     assert lookup(route, "CTY CP 28 HUNG PHU")["status"] == "matched"
     assert lookup(route, "CTY CP 28 HUNG PHUC")["status"] == "matched"
     assert lookup(route, "CTY CP HOA BINH")["status"] == "not_found"
+
+
+def test_icon_only_search_control_retries_once_and_follows_inline_result():
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, f"""<form><input placeholder="Nhập mã số thuế">
+              <button type="button" aria-haspopup="listbox" onclick="location.href='/wrong'">Tìm tự động</button>
+              <a class="btn-search-submit" role="button" href="#"><svg width="20" height="20"></svg></a>
+              <section></section></form><script>
+              let clicks = 0;
+              document.querySelector('a').onclick = event => {{
+                event.preventDefault();
+                if (document.querySelector('input').value !== '{MST}') return;
+                if (++clicks === 2) document.querySelector('section').innerHTML = '<a href="/{MST}-abc">Kết quả</a>';
+              }};
+              </script>"""
+        return base(url)
+    assert lookup(route)["status"] == "matched"
+
+
+def test_manual_click_when_registry_ignores_automatic_clicks():
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, f"""<form><input placeholder="Nhập mã số thuế">
+              <button type="button" aria-label="Tìm kiếm" onclick="
+                if(event.isTrusted && this.form.elements[0].value === '{MST}') location.href='/{MST}-abc';
+              ">⌕</button></form>"""
+        return base(url)
+
+    pw, ctx, page = session(route)
+    try:
+        with ctx.expect_page(timeout=15000) as opened:
+            page.evaluate("""([mst, name]) => {
+              window.manualResult = new Promise(resolve => addEventListener('message', event => {
+                if (event.data?.channel === 'bankrm-ext' && event.data.id === 'manual') resolve(event.data.result);
+              }));
+              postMessage({channel:'bankrm-crm', id:'manual', action:'lookup', taxCode:mst, name}, location.origin);
+            }""", [MST, NAME])
+        source = opened.value
+        source.get_by_role("status").filter(has_text="đã kích hoạt nút tìm").wait_for(timeout=4000)
+        source.get_by_role("button", name="Tìm kiếm").click()
+        source.wait_for_url(f"https://masothue.com/{MST}-abc")
+        assert page.evaluate("window.manualResult")["status"] == "matched"
+    finally:
+        ctx.close()
+        pw.stop()
+
+
+def test_coccoc_registry_magnifier_inside_submit_button():
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, f"""<form action="/Search/" target="_self">
+              <div class="input-group">
+                <input name="q" placeholder="Nhập mã số thuế, CMND, tên công ty" required>
+                <div class="input-group-addon search-categories">Tìm tự động</div>
+                <div class="input-group-btn">
+                  <button type="submit" class="btn btn-secondary btn-search-submit">
+                    <i style="display:inline-block;width:24px;height:24px" class="ec ec-search"></i>
+                  </button>
+                </div>
+              </div>
+            </form><script>
+              document.querySelector('form').addEventListener('click', event => {{
+                event.preventDefault();
+                if (event.target.matches('i.ec-search') && event.currentTarget.elements.q.value === '{MST}') {{
+                  location.href = '/{MST}-abc?r=fixture';
+                }}
+              }});
+            </script>"""
+        return base(url)
+    result = lookup(route)
+    assert result["status"] == "matched"
+    assert result["taxCode"] == MST
 
 
 def test_registry_legal_form_and_product_descriptor_aliases():
@@ -133,20 +328,51 @@ def test_registry_legal_form_and_product_descriptor_aliases():
         assert lookup(route, crm_name)["status"] == "matched"
 
 
-
-def test_profile_verification_is_skipped_without_form_interaction():
+def test_search_form_with_www_destination_and_named_controls():
     def route(url):
-        if urlsplit(url).hostname == "masothue.com":
-            assert urlsplit(url).path == f"/{MST}-abc"
-            return 200, "<title>Just a moment</title><p id='challenge-form'>Verify you are human</p>"
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, """<form action="https://www.masothue.com/Search/">
+              <input name="q" placeholder="Nhập mã số thuế" required>
+              <input type="hidden" name="action" value="search">
+              <input type="hidden" name="target" value="company">
+              <button type="submit" class="btn-search-submit"><i class="ec ec-search"></i></button>
+            </form>"""
+        if u.hostname == "www.masothue.com" and u.path == "/Search/":
+            assert parse_qs(u.query)["q"] == [MST]
+            return 200, f'<a href="https://masothue.com/{MST}-abc">Kết quả</a>'
         return base(url)
-    assert lookup(route)["status"] == "error"
+    assert lookup(route)["status"] == "matched"
 
 
-def test_stale_profile_is_skipped_without_opening_homepage():
+def test_stuck_magnifier_then_next_code_in_same_tab():
+    next_code = "0301879539"
     def route(url):
-        if urlsplit(url).hostname == "masothue.com":
-            assert urlsplit(url).path == f"/{MST}-abc"
-            return 404, "Không tìm thấy hồ sơ"
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            if parse_qs(u.query)["query"] == [next_code]:
+                return 200, f'<a href="https://masothue.com/{next_code}-abc">Kết quả</a>'
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, """<form onsubmit="return false"><input placeholder="Nhập mã số thuế">
+              <button type="submit" class="btn-search-submit" onclick="this.dataset.clicked='yes'">Tìm</button></form>"""
+        if u.hostname == "masothue.com" and u.path == f"/{next_code}-abc":
+            return 200, PROFILE.format(mst=next_code)
         return base(url)
-    assert lookup(route)["status"] == "not_found"
+
+    pw, ctx, page = session(route)
+    try:
+        start = time.monotonic()
+        result = page.evaluate(LOOKUP_JS, [MST, NAME])
+        assert result["status"] == "not_found" and "15 giây" in result["message"]
+        assert time.monotonic() - start < 30
+        source = next(p for p in ctx.pages if urlsplit(p.url).hostname == "masothue.com")
+        assert source.locator("button").get_attribute("data-clicked") == "yes"
+        result = page.evaluate(LOOKUP_JS, [next_code, NAME])
+        assert result["status"] == "matched" and result["taxCode"] == next_code
+        assert next_code in source.url
+    finally:
+        ctx.close()
+        pw.stop()

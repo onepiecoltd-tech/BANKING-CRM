@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Craftbyte CRM – Tra cứu MST",
-  "version": "1.1.18",
+  "version": "1.1.19",
   "description": "Tìm MST bằng Cốc Cốc và đọc hồ sơ doanh nghiệp đúng mã trên masothue.com.",
   "permissions": [
     "tabs",

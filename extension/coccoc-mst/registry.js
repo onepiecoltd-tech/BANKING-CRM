@@ -50,6 +50,110 @@
     return null;
   }
 
+  let preparedInput;
+  let searchHint;
+  function showSearchHint(deadline, message) {
+    if (searchHint?.isConnected) {
+      searchHint.textContent = message;
+      return;
+    }
+    if (searchHint?.isConnected || Date.now() >= deadline) return;
+    searchHint = document.createElement('p');
+    searchHint.setAttribute('role', 'status');
+    searchHint.textContent = message;
+    searchHint.style.cssText = 'position:fixed;bottom:20px;left:20px;max-width:440px;z-index:9999;padding:14px 18px;border:1px solid #44c2f4;border-radius:8px;background:#172333;color:white;font:15px/1.5 system-ui;pointer-events:none';
+    document.body.append(searchHint);
+    const hint = searchHint;
+    setTimeout(() => hint.remove(), Math.max(0, deadline - Date.now()));
+  }
+
+  function registryAction(form, button) {
+    try {
+      const action = button?.getAttribute('formaction') ?? form.getAttribute('action');
+      const target = button?.getAttribute('formtarget') ?? form.getAttribute('target');
+      if (!['', '_self'].includes((target || '').trim().toLowerCase())) return null;
+      const url = new URL(action || location.href, document.baseURI);
+      return mstSources.isRegistry(url.href) ? url : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function findSearchButton(input) {
+    const form = input.form;
+    const scope = form || input.closest('[role="search"], .input-group, .search-form');
+    if (!scope) return null;
+    const controls = [...scope.querySelectorAll(
+      'button,input[type="image"],input[type="submit"],[role="button"],a,.btn-search-submit,#btn-search-submit,.input-group-text,.input-group-addon'
+    )];
+    if (form) controls.push(...[...form.elements].filter(el => el.matches('button,input[type="submit"],input[type="image"]')));
+    const buttons = [...new Set(controls)].filter(el =>
+      el !== input && typeof el.click === 'function' && visible(el) &&
+      (!el.form || el.form === form) &&
+      !el.matches(':disabled,[aria-disabled="true"],[aria-haspopup],.dropdown-toggle,[data-toggle="dropdown"],[data-bs-toggle="dropdown"]') &&
+      (!el.hasAttribute('formaction') || Boolean(form && registryAction(form, el))) &&
+      ['', '_self'].includes((el.getAttribute('formtarget') || '').toLowerCase()) &&
+      (!el.matches('a[href]') || ['', '_self'].includes(el.target) &&
+        (el.origin === location.origin || /^javascript:void\(0\);?$/i.test(el.getAttribute('href').trim()))));
+    const registrySubmit = buttons.find(el => el.matches('button.btn-search-submit[type="submit"]'));
+    if (registrySubmit) return registrySubmit;
+    const icon = '.ec-search,.fa-search,.fa-magnifying-glass,.icon-search,.bi-search,.ti-search,.lucide-search,[data-icon="search"],[data-icon="magnifying-glass"],use[href$="#search"]';
+    const identified = buttons.find(el => el.matches('.btn-search-submit,#btn-search-submit,.btn-search') ||
+      el.matches(icon) || el.querySelector(icon));
+    if (identified) return identified;
+    const submit = buttons.find(el => el.type === 'submit' || el.type === 'image');
+    if (submit) return submit;
+    const labelled = buttons.find(el =>
+      /^(tìm kiếm|tra cứu(?: mã số thuế)?|search)$/i.test(clean(el.title || el.getAttribute('aria-label') || el.innerText || el.value)));
+    if (labelled) return labelled;
+    const iconButtons = buttons.filter(el => el.matches('button,[role="button"],a.btn,.input-group-text,.input-group-addon') &&
+      !clean(el.textContent) && el.querySelector('svg,i'));
+    return iconButtons.length === 1 ? iconButtons[0] : null;
+  }
+  function searchRegistry(code, deadline, retry) {
+    if (Date.now() >= deadline) return 'missing';
+    const input = [...document.querySelectorAll('input[name="q"], input[placeholder]')].find(el => {
+      if (!['text', 'search', 'tel'].includes(el.type) || !visible(el) || el.disabled || el.readOnly) return false;
+      if (/mã số thuế/i.test(el.placeholder)) return true;
+      if (!el.form) return false;
+      const action = registryAction(el.form);
+      return action && /^\/search\/?$/i.test(action.pathname) && el.name === 'q';
+    });
+    if (!input) return 'missing';
+    if (preparedInput !== input || input.value !== code) {
+      preparedInput = input;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, code);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      showSearchHint(deadline, 'CRM đã điền MST. Đang tìm nút gửi biểu mẫu…');
+    }
+    const form = input.form;
+    if (document.readyState === 'loading') return 'filled';
+    if (form && !registryAction(form)) {
+      showSearchHint(deadline, 'CRM đã điền MST. Đích gửi của biểu mẫu không khớp với trang tra cứu hỗ trợ.');
+      return 'form_destination';
+    }
+    const search = findSearchButton(input);
+    if (!search) {
+      showSearchHint(deadline, 'CRM đã điền MST nhưng chưa tìm thấy nút gửi đang hoạt động.');
+      return 'missing_button';
+    }
+    if (input.value !== code || !input.isConnected || pageState() !== 'ready') return 'filled';
+    const icon = retry && search.matches('button.btn-search-submit[type="submit"]') && search.querySelector('i.ec-search');
+    let submitted = false;
+    const onSubmit = () => { submitted = true; };
+    form?.addEventListener('submit', onSubmit, true);
+    try {
+      (visible(icon) ? icon : search).click();
+    } finally {
+      form?.removeEventListener('submit', onSubmit, true);
+    }
+    showSearchHint(deadline, submitted
+      ? 'CRM đã thấy biểu mẫu gửi yêu cầu. Đang chờ Mã Số Thuế trả kết quả…'
+      : 'CRM đã kích hoạt nút tìm. Trang chưa phát sự kiện gửi biểu mẫu, đang chờ phản hồi…');
+    return submitted ? 'submitted' : 'clicked';
+  }
+
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (sender.id !== chrome.runtime.id || msg?.kind !== 'mst-inspect' || !mstSources.taxPattern.test(msg.code)) return;
     const href = location.href;
@@ -62,6 +166,18 @@
       page.empty = /không (?:tìm thấy|có) kết quả|no results (?:found|for)/i.test(body);
     } else if (state === 'ready' && mstSources.profileURL(href, msg.code)) {
       page.profile = window.__plh_mst.profile({ taxCode: msg.code });
+    } else if (state === 'ready' && msg.useRegistry && mstSources.isRegistry(href)) {
+      const path = location.pathname;
+      if (path === '/') {
+        if (msg.checkResults) page.link = resultLink(msg.code);
+        if (page.link) searchHint?.remove();
+        if (!page.link && msg.fillRegistry) page.registryStep = searchRegistry(msg.code, msg.deadline, msg.retryRegistry);
+      }
+      if (/^\/search\/?$/i.test(path)) {
+        page.registryStep = 'results';
+        page.link = resultLink(msg.code);
+        page.empty = /không (?:tìm thấy|có) (?:kết quả|doanh nghiệp)/i.test(clean(document.body?.innerText));
+      }
     }
     reply(page);
   });
