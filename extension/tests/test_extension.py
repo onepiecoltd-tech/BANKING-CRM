@@ -43,10 +43,10 @@ def lookup(handler, name=NAME):
         port = page.evaluate('''() => new Promise(resolve => {
           const id = 'connect';
           addEventListener('message', e => { if (e.data?.id === id && e.data.type === 'response') resolve(e.data.result); });
-          postMessage({channel:'bankrm-crm', id, action:'mst-form-skip-connect'}, location.origin);
+          postMessage({channel:'bankrm-crm', id, action:'mst-effective-submit-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.19"
+        assert port and port["version"] == "1.1.20"
         return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, name])
     finally:
         ctx.close(); pw.stop()
@@ -376,3 +376,47 @@ def test_stuck_magnifier_then_next_code_in_same_tab():
     finally:
         ctx.close()
         pw.stop()
+
+
+def test_magnifier_uses_effective_button_action_and_target():
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, """<form action="https://example.invalid/" target="_blank">
+              <input name="q" placeholder="Nhập mã số thuế">
+              <button type="submit" class="btn-search-submit" formaction="/Search/" formtarget="_top"><i class="ec-search"></i></button></form>"""
+        if u.path == "/Search/" and u.hostname == "masothue.com":
+            assert parse_qs(u.query)["q"] == [MST]
+            return 200, f'<a href="/{MST}-abc">Kết quả</a>'
+        return base(url)
+    assert lookup(route)["status"] == "matched"
+
+
+def test_magnifier_on_script_handled_form():
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, f"""<form action="javascript:void(0);" onsubmit="event.preventDefault();
+              if(this.elements.q.value === '{MST}') location.href='/{MST}-abc'">
+              <input name="q" placeholder="Nhập mã số thuế">
+              <button type="submit" class="btn-search-submit"><i class="ec-search"></i></button></form>"""
+        return base(url)
+    assert lookup(route)["status"] == "matched"
+
+
+def test_magnifier_rejects_external_button_destination():
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, """<form action="/Search/"><input name="q" placeholder="Nhập mã số thuế">
+              <button type="submit" class="btn-search-submit" formaction="https://example.invalid/">
+              <i class="ec-search"></i></button></form>"""
+        return base(url)
+    result = lookup(route)
+    assert result["status"] == "error" and "Đích gửi" in result["message"]
