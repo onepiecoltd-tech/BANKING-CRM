@@ -52,11 +52,15 @@
 
   let preparedInput;
   let searchHint;
-  function showSearchHint(deadline) {
+  function showSearchHint(deadline, message) {
+    if (searchHint?.isConnected) {
+      searchHint.textContent = message;
+      return;
+    }
     if (searchHint?.isConnected || Date.now() >= deadline) return;
     searchHint = document.createElement('p');
     searchHint.setAttribute('role', 'status');
-    searchHint.textContent = 'Craftbyte CRM đã điền MST. Nếu trang đứng yên, bấm kính lúp bên phải ô MST. CRM sẽ tự đọc và đối chiếu hồ sơ khi hiện kết quả.';
+    searchHint.textContent = message;
     searchHint.style.cssText = 'position:fixed;bottom:20px;left:20px;max-width:440px;z-index:9999;padding:14px 18px;border:1px solid #44c2f4;border-radius:8px;background:#172333;color:white;font:15px/1.5 system-ui;pointer-events:none';
     document.body.append(searchHint);
     const hint = searchHint;
@@ -94,7 +98,7 @@
       !clean(el.textContent) && el.querySelector('svg,i'));
     return iconButtons.length === 1 ? iconButtons[0] : null;
   }
-  function searchRegistry(code, deadline) {
+  function searchRegistry(code, deadline, retry) {
     if (Date.now() >= deadline) return 'missing';
     const input = [...document.querySelectorAll('input[name="q"], input[placeholder]')].find(el => {
       if (!['text', 'search', 'tel'].includes(el.type) || !visible(el) || el.disabled || el.readOnly) return false;
@@ -111,7 +115,7 @@
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, code);
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
-      showSearchHint(deadline);
+      showSearchHint(deadline, 'CRM đã điền MST. Đang tìm nút gửi biểu mẫu…');
       return 'filled';
     }
     const form = input.form;
@@ -119,12 +123,23 @@
     if (form && (new URL(form.action, location.href).origin !== location.origin ||
         !['', '_self'].includes(form.target.toLowerCase()))) return 'filled';
     const search = findSearchButton(input);
-    if (!search) return 'missing_button';
-    // Use the visible icon inside the site's specific submit button. Its click
-    // bubbles to the button and form, including any handler attached to the icon.
-    const icon = search.matches('button.btn-search-submit[type="submit"]') && search.querySelector('i.ec-search');
-    (visible(icon) ? icon : search).click();
-    return 'submitted';
+    if (!search) {
+      showSearchHint(deadline, 'CRM đã điền MST nhưng chưa tìm thấy nút gửi đang hoạt động.');
+      return 'missing_button';
+    }
+    const icon = retry && search.matches('button.btn-search-submit[type="submit"]') && search.querySelector('i.ec-search');
+    let submitted = false;
+    const onSubmit = () => { submitted = true; };
+    form?.addEventListener('submit', onSubmit, true);
+    try {
+      (visible(icon) ? icon : search).click();
+    } finally {
+      form?.removeEventListener('submit', onSubmit, true);
+    }
+    showSearchHint(deadline, submitted
+      ? 'CRM đã thấy biểu mẫu gửi yêu cầu. Đang chờ Mã Số Thuế trả kết quả…'
+      : 'CRM đã kích hoạt nút tìm. Trang chưa phát sự kiện gửi biểu mẫu, đang chờ phản hồi…');
+    return submitted ? 'submitted' : 'clicked';
   }
 
   chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -144,7 +159,7 @@
       if (path === '/') {
         if (msg.checkResults) page.link = resultLink(msg.code);
         if (page.link) searchHint?.remove();
-        if (!page.link && msg.fillRegistry) page.registryStep = searchRegistry(msg.code, msg.deadline);
+        if (!page.link && msg.fillRegistry) page.registryStep = searchRegistry(msg.code, msg.deadline, msg.retryRegistry);
       }
       if (/^\/search\/?$/i.test(path)) {
         page.registryStep = 'results';

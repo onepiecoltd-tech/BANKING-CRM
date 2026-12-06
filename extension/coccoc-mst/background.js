@@ -104,7 +104,7 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
         const tab = await chrome.tabs.get(tabId);
         fillRegistry = tab.status === 'complete' && !tab.pendingUrl;
       }
-      page = await chrome.tabs.sendMessage(tabId, { kind: 'mst-inspect', code, useRegistry: useRegistry || followed, fillRegistry, checkResults: Boolean(registryStep), deadline }, { frameId: 0 });
+      page = await chrome.tabs.sendMessage(tabId, { kind: 'mst-inspect', code, useRegistry: useRegistry || followed, fillRegistry, retryRegistry: formClicks === 1, checkResults: Boolean(registryStep), deadline }, { frameId: 0 });
     } catch { /* Receiver becomes available when the top-level document commits. */ }
     if (Date.now() >= deadline) break;
     signal.throwIfAborted();
@@ -129,7 +129,7 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
     }
     if (page) {
       registryStep = page.registryStep || registryStep;
-      if (page.registryStep === 'submitted') {
+      if (['clicked', 'submitted'].includes(page.registryStep)) {
         formClicks++;
         retryAfter = Date.now() + 6000;
       }
@@ -206,7 +206,8 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
           missing: 'Trang Mã Số Thuế chưa cung cấp ô tìm MST mà tiện ích đọc được.',
           filled: 'Đã điền MST nhưng biểu mẫu Mã Số Thuế chưa sẵn sàng để gửi.',
           missing_button: 'Đã điền MST nhưng chưa nhận diện được nút kính lúp đang hoạt động.',
-          submitted: 'Đã thử bấm kính lúp nhưng chưa nhận được hồ sơ trong 90 giây. Hãy thử bấm kính lúp trực tiếp khi tiện ích hiện hướng dẫn.',
+          clicked: 'CRM đã kích hoạt nút tìm nhưng trang chưa chuyển kết quả trong 90 giây.',
+          submitted: 'Biểu mẫu đã gửi nhưng Mã Số Thuế chưa trả hồ sơ đúng mã trong 90 giây.',
           results: 'Mã Số Thuế đã trả danh sách nhưng chưa thấy hồ sơ khớp MST.',
         })[registryStep] || 'Không đọc được tab masothue.com trong 90 giây. Kiểm tra quyền truy cập trang của tiện ích.';
   return { status: 'error', message };
