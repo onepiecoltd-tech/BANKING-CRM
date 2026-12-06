@@ -49,11 +49,16 @@ const norm = value => String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '
   .replace(/[^a-z0-9]+/g, ' ').trim()
   .replace(/\bcong ty\b/g, 'cty')
   .replace(/\btrach nhiem huu han\b/g, 'tnhh')
-  .replace(/\bco phan\b/g, 'cp')
-  .replace(/[^a-z0-9]/g, '');
+  .replace(/\bco phan\b/g, 'cp');
 
 function sameName(a, b) {
-  const left = norm(a), right = norm(b);
+  const leftWords = norm(a), rightWords = norm(b);
+  const legalPrefix = /^(?:cty )?(?:tnhh|cp) /;
+  const leftCore = leftWords.replace(legalPrefix, ''), rightCore = rightWords.replace(legalPrefix, '');
+  if (leftCore && rightCore && (leftCore === rightCore ||
+      (Math.min(leftCore.length, rightCore.length) >= 3 &&
+       (leftCore === 'bot giat ' + rightCore || rightCore === 'bot giat ' + leftCore)))) return true;
+  const left = leftWords.replaceAll(' ', ''), right = rightWords.replaceAll(' ', '');
   if (!left || !right) return false;
   if (left === right) return true;
   const limit = Math.floor(Math.max(left.length, right.length) / 5);

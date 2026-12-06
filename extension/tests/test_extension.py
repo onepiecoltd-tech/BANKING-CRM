@@ -46,7 +46,7 @@ def lookup(handler, name=NAME):
           postMessage({channel:'bankrm-crm', id, action:'mst-manual-search-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.15"
+        assert port and port["version"] == "1.1.16"
         return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, name])
     finally:
         ctx.close(); pw.stop()
@@ -315,3 +315,14 @@ def test_coccoc_registry_magnifier_inside_submit_button():
     result = lookup(route)
     assert result["status"] == "matched"
     assert result["taxCode"] == MST
+
+
+def test_registry_legal_form_and_product_descriptor_aliases():
+    for crm_name, registered in [
+        ("CTY CP Bột Giặt LIX", "Công ty Cổ phần LIX"),
+        ("CTY TNHH Hùng Phú", "CTY CP Hùng Phú"),
+    ]:
+        def route(url):
+            status, html = base(url)
+            return status, html.replace(LEGAL_NAME, registered)
+        assert lookup(route, crm_name)["status"] == "matched"
