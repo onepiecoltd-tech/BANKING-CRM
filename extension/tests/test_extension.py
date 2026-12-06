@@ -46,7 +46,7 @@ def lookup(handler, name=NAME):
           postMessage({channel:'bankrm-crm', id, action:'mst-manual-search-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.16"
+        assert port and port["version"] == "1.1.17"
         return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, name])
     finally:
         ctx.close(); pw.stop()
@@ -326,3 +326,22 @@ def test_registry_legal_form_and_product_descriptor_aliases():
             status, html = base(url)
             return status, html.replace(LEGAL_NAME, registered)
         assert lookup(route, crm_name)["status"] == "matched"
+
+
+def test_search_form_with_www_destination_and_named_controls():
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, """<form action="https://www.masothue.com/Search/">
+              <input name="q" placeholder="Nhập mã số thuế" required>
+              <input type="hidden" name="action" value="search">
+              <input type="hidden" name="target" value="company">
+              <button type="submit" class="btn-search-submit"><i class="ec ec-search"></i></button>
+            </form>"""
+        if u.hostname == "www.masothue.com" and u.path == "/Search/":
+            assert parse_qs(u.query)["q"] == [MST]
+            return 200, f'<a href="https://masothue.com/{MST}-abc">Kết quả</a>'
+        return base(url)
+    assert lookup(route)["status"] == "matched"

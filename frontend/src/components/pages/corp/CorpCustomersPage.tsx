@@ -156,7 +156,7 @@ export function CorpCustomersPage({ openId, risk = "" }: { openId?: string; risk
           <button className="text-xs text-muted-foreground hover:text-foreground" onClick={() => { setSel(new Set()); setAllMode(false); }}>{t("Bỏ chọn", "Clear")}</button>
         </>)}
         {lookup.message && <div role="status" className="basis-full text-sm">{lookup.message}
-          {lookup.needsExtension && <a href={MST_PACKAGE} className="ml-2 underline" download>{t("Tải tiện ích 1.1.16", "Download extension 1.1.16")}</a>}
+          {lookup.needsExtension && <a href={MST_PACKAGE} className="ml-2 underline" download>{t("Tải tiện ích 1.1.17", "Download extension 1.1.17")}</a>}
         </div>}
       </div>
 

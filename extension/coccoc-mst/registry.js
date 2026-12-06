@@ -67,6 +67,18 @@
     setTimeout(() => hint.remove(), Math.max(0, deadline - Date.now()));
   }
 
+  function registryAction(form, button) {
+    try {
+      const action = button?.getAttribute('formaction') ?? form.getAttribute('action');
+      const target = button?.getAttribute('formtarget') ?? form.getAttribute('target');
+      if (!['', '_self'].includes((target || '').trim().toLowerCase())) return null;
+      const url = new URL(action || location.href, document.baseURI);
+      return mstSources.isRegistry(url.href) ? url : null;
+    } catch {
+      return null;
+    }
+  }
+
   function findSearchButton(input) {
     const form = input.form;
     const scope = form || input.closest('[role="search"], .input-group, .search-form');
@@ -79,7 +91,7 @@
       el !== input && typeof el.click === 'function' && visible(el) &&
       (!el.form || el.form === form) &&
       !el.matches(':disabled,[aria-disabled="true"],[aria-haspopup],.dropdown-toggle,[data-toggle="dropdown"],[data-bs-toggle="dropdown"]') &&
-      (!el.hasAttribute('formaction') || new URL(el.formAction, location.href).origin === location.origin) &&
+      (!el.hasAttribute('formaction') || Boolean(form && registryAction(form, el))) &&
       ['', '_self'].includes((el.getAttribute('formtarget') || '').toLowerCase()) &&
       (!el.matches('a[href]') || ['', '_self'].includes(el.target) &&
         (el.origin === location.origin || /^javascript:void\(0\);?$/i.test(el.getAttribute('href').trim()))));
@@ -104,10 +116,8 @@
       if (!['text', 'search', 'tel'].includes(el.type) || !visible(el) || el.disabled || el.readOnly) return false;
       if (/mã số thuế/i.test(el.placeholder)) return true;
       if (!el.form) return false;
-      const action = new URL(el.form.action, location.href);
-      return action.origin === location.origin && /^\/search\/?$/i.test(action.pathname) &&
-        ['', '_self'].includes(el.form.target.toLowerCase()) &&
-        el.name === 'q';
+      const action = registryAction(el.form);
+      return action && /^\/search\/?$/i.test(action.pathname) && el.name === 'q';
     });
     if (!input) return 'missing';
     if (preparedInput !== input || input.value !== code) {
@@ -116,17 +126,19 @@
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
       showSearchHint(deadline, 'CRM đã điền MST. Đang tìm nút gửi biểu mẫu…');
-      return 'filled';
     }
     const form = input.form;
     if (document.readyState === 'loading') return 'filled';
-    if (form && (new URL(form.action, location.href).origin !== location.origin ||
-        !['', '_self'].includes(form.target.toLowerCase()))) return 'filled';
+    if (form && !registryAction(form)) {
+      showSearchHint(deadline, 'CRM đã điền MST. Đích gửi của biểu mẫu không khớp với trang tra cứu hỗ trợ.');
+      return 'form_destination';
+    }
     const search = findSearchButton(input);
     if (!search) {
       showSearchHint(deadline, 'CRM đã điền MST nhưng chưa tìm thấy nút gửi đang hoạt động.');
       return 'missing_button';
     }
+    if (input.value !== code || !input.isConnected || pageState() !== 'ready') return 'filled';
     const icon = retry && search.matches('button.btn-search-submit[type="submit"]') && search.querySelector('i.ec-search');
     let submitted = false;
     const onSubmit = () => { submitted = true; };

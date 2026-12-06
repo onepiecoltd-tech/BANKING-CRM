@@ -134,6 +134,7 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
     }
     if (page) {
       registryStep = page.registryStep || registryStep;
+      if (registryStep === 'form_destination') return { status: 'error', message: 'Đích gửi biểu mẫu không khớp với trang tra cứu HTTPS hỗ trợ.' };
       if (['clicked', 'submitted'].includes(page.registryStep)) {
         formClicks++;
         retryAfter = Date.now() + 6000;
