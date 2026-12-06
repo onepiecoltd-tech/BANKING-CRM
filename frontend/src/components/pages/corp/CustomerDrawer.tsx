@@ -128,7 +128,7 @@ function MstLookup({ id, lookup }: { id: string; lookup: CustomerLookup }) {
     <div className="text-right">
       <Btn onClick={() => lookup.start(id)} disabled={lookup.running}>{t("Tra cứu theo MST", "Look up by tax code")}</Btn>
 
-      {lookup.needsExtension && <a href={MST_PACKAGE} download className="underline text-xs">{t("Tải tiện ích 1.1.19", "Download extension 1.1.19")}</a>}
+      {lookup.needsExtension && <a href={MST_PACKAGE} download className="underline text-xs">{t("Tải tiện ích 1.1.20", "Download extension 1.1.20")}</a>}
       {r && r.status !== "none" && (
         <div className="text-[11px] text-muted-foreground mt-1 max-w-[340px] ml-auto">
           {r.status === "matched" ? (
