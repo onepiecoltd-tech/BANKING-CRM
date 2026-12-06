@@ -70,16 +70,9 @@
   function registryAction(form, button) {
     try {
       const action = button?.getAttribute('formaction') ?? form.getAttribute('action');
-      const target = button?.getAttribute('formtarget') ?? form.getAttribute('target') ??
-        document.querySelector('base[target]')?.getAttribute('target');
-      // The content script only runs in the top frame, so all three refer to this tab.
-      if (!['', '_self', '_parent', '_top'].includes((target || '').trim().toLowerCase())) return null;
-      // Some public search forms handle submit in JS and use an inert action.
-      // Only recognize the literal no-op, never evaluate an action from the page.
-      if (/^javascript:\s*void\s*\(\s*0\s*\)\s*;?$/i.test((action || '').trim())) {
-        return new URL(location.href);
-      }
-      const url = new URL(action?.trim() || location.href, document.baseURI);
+      const target = button?.getAttribute('formtarget') ?? form.getAttribute('target');
+      if (!['', '_self'].includes((target || '').trim().toLowerCase())) return null;
+      const url = new URL(action || location.href, document.baseURI);
       return mstSources.isRegistry(url.href) ? url : null;
     } catch {
       return null;
@@ -98,6 +91,8 @@
       el !== input && typeof el.click === 'function' && visible(el) &&
       (!el.form || el.form === form) &&
       !el.matches(':disabled,[aria-disabled="true"],[aria-haspopup],.dropdown-toggle,[data-toggle="dropdown"],[data-bs-toggle="dropdown"]') &&
+      (!el.hasAttribute('formaction') || Boolean(form && registryAction(form, el))) &&
+      ['', '_self'].includes((el.getAttribute('formtarget') || '').toLowerCase()) &&
       (!el.matches('a[href]') || ['', '_self'].includes(el.target) &&
         (el.origin === location.origin || /^javascript:void\(0\);?$/i.test(el.getAttribute('href').trim()))));
     const registrySubmit = buttons.find(el => el.matches('button.btn-search-submit[type="submit"]'));
@@ -134,11 +129,11 @@
     }
     const form = input.form;
     if (document.readyState === 'loading') return 'filled';
-    const search = findSearchButton(input);
-    if (form && !registryAction(form, search)) {
+    if (form && !registryAction(form)) {
       showSearchHint(deadline, 'CRM đã điền MST. Đích gửi của biểu mẫu không khớp với trang tra cứu hỗ trợ.');
       return 'form_destination';
     }
+    const search = findSearchButton(input);
     if (!search) {
       showSearchHint(deadline, 'CRM đã điền MST nhưng chưa tìm thấy nút gửi đang hoạt động.');
       return 'missing_button';
