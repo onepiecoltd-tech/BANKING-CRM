@@ -11,6 +11,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
+from src.accounts import deps
 from src.accounts.service import AuthUser
 from src.channels import sellbird
 from src.channels.inbox import Delivery
@@ -27,7 +28,8 @@ def pilot(monkeypatch):
     admin = AuthUser(1, "manager", "Manager", "admin", "Manager")
     app = FastAPI()
     app.include_router(sellbird.router)
-    app.dependency_overrides[sellbird.current_user] = lambda: admin
+    app.middleware("http")(deps.auth_middleware)
+    monkeypatch.setattr(deps, "user_from_token", lambda token: admin if token == "pilot" else None)
     with Session(engine) as db, TestClient(app) as client:
         app.dependency_overrides[sellbird.get_db] = lambda: db
         db.add(CorpCampaign(id=1, name="Pilot", product="LUONG", owner="manager", channel="email"))
@@ -53,7 +55,9 @@ def webhook(client, kind, address, event_id, *, key="test-only-key", age=0, **da
 
 def test_sellbird_campaign_flow(pilot):
     client, db = pilot
-    response = client.post("/api/corp/campaigns/1/sellbird/export")
+    path = "/api/corp/campaigns/1/sellbird/export"
+    assert client.post(path).status_code == 401
+    response = client.post(path, headers={"Authorization": "Bearer pilot"})
     assert response.status_code == 200, response.text
     assert sorted(line.split(",", 1)[0] for line in response.text.splitlines()[1:]) == [
         "reply@example.test", "stop@example.test",

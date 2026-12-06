@@ -1,4 +1,5 @@
 """FastAPI dependencies + middleware kiểm tra đăng nhập."""
+import re
 from typing import Optional
 from fastapi import Request, HTTPException
 from starlette.responses import JSONResponse
@@ -21,6 +22,9 @@ def bearer(request: Request) -> Optional[str]:
 async def auth_middleware(request: Request, call_next):
     path = request.url.path
     if request.method == "OPTIONS" or not path.startswith("/api/") or path in PUBLIC_PATHS:
+        return await call_next(request)
+    # Sellbird authenticates this exact webhook with a per-campaign HMAC in its handler.
+    if request.method == "POST" and re.fullmatch(r"/api/corp/campaigns/[0-9]+/sellbird/events", path):
         return await call_next(request)
     token = bearer(request)
     user = user_from_token(token)
