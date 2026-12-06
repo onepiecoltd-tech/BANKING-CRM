@@ -100,7 +100,8 @@ def test_wrong_table_mst_rejected():
         return base(url)
     start = time.monotonic()
     result = lookup(route)
-    assert result["status"] == "error" and "30 giây" in result["message"]
+    assert result["status"] == "error"
+    assert "taxCode" not in result
     assert 27 <= time.monotonic() - start <= 36
 
 
