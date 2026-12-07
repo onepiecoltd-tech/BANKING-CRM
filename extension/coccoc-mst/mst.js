@@ -25,7 +25,7 @@
       if (get('ma so thue') !== taxCode) continue;
       const heading = table.querySelector('thead th, thead td, tr:first-child > [colspan]') || document.querySelector('h1');
       const name = clean(heading?.innerText).replace(new RegExp('^' + taxCode + '\\s*[-–:]\\s*'), '');
-      if (!name || values.size < 2) return { pending: true };
+      if (values.size < 2) return { pending: true };
       const representative = get('nguoi dai dien', 'nguoi dai dien phap luat', 'nguoi dai dien theo phap luat', 'dai dien phap luat');
       const director = get('giam doc', 'tong giam doc');
       const phone = get('dien thoai', 'so dien thoai');

@@ -43,10 +43,10 @@ def lookup(handler, name=NAME):
         port = page.evaluate('''() => new Promise(resolve => {
           const id = 'connect';
           addEventListener('message', e => { if (e.data?.id === id && e.data.type === 'response') resolve(e.data.result); });
-          postMessage({channel:'bankrm-crm', id, action:'mst-top-search-connect'}, location.origin);
+          postMessage({channel:'bankrm-crm', id, action:'mst-tax-code-only-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.21"
+        assert port and port["version"] == "1.1.22"
         return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, name])
     finally:
         ctx.close(); pw.stop()
@@ -226,13 +226,17 @@ def test_stale_search_link_recovers_via_registry():
     result = lookup(route)
     assert result["status"] == "matched" and result["sourceURL"].endswith(f"/{MST}-abc")
 
-def test_abbreviations_and_approximate_company_name():
+def test_exact_tax_code_accepts_renamed_company():
+    result = lookup(base, "CTY CP HOA BINH")
+    assert result["status"] == "matched" and result["name"] == LEGAL_NAME
+
+
+def test_exact_tax_code_accepts_profile_without_name():
     def route(url):
         status, html = base(url)
-        return status, html.replace(LEGAL_NAME, "CÔNG TY CỔ PHẦN 28 HƯNG PHÚ")
-    assert lookup(route, "CTY CP 28 HUNG PHU")["status"] == "matched"
-    assert lookup(route, "CTY CP 28 HUNG PHUC")["status"] == "matched"
-    assert lookup(route, "CTY CP HOA BINH")["status"] == "not_found"
+        return status, html.replace(LEGAL_NAME, "")
+    result = lookup(route)
+    assert result["status"] == "matched" and result["name"] == ""
 
 
 def test_icon_only_search_control_retries_once_and_follows_inline_result():

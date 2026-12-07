@@ -48,7 +48,7 @@ export function useCustomerLookup(filters: Record<string, string>, sort: string)
         if (signal.aborted) return;
         current = item.name + " · MST " + item.tax_code;
         setMessage(`${index + 1}/${items.length} · ${current} · ${t("Đã lưu", "Saved")} ${savedCount} · ${t("Chưa khớp", "Unmatched")} ${missed}` + lastMiss);
-        const r = await extLookup(ext, item.tax_code, item.name, signal);
+        const r = await extLookup(ext, item.tax_code, signal);
         if (signal.aborted) return;
         if (!r) {
           missed++;
