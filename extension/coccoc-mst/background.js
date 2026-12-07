@@ -2,7 +2,7 @@
 importScripts('source-rules.js');
 const LOOKUP_MS = 90_000;
 const VERIFY_MS = 30_000;
-const FORM_STALL_MS = 15_000;
+const FORM_STALL_MS = 30_000;
 const PACE_MS = 5000;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const signals = new Map();
@@ -149,7 +149,7 @@ async function lookup(code, name, deadline, hardDeadline, signal) {
         if (Date.now() - formWaitSince >= FORM_STALL_MS) {
           const tab = await chrome.tabs.get(tabId);
           if (tab.status === 'complete' && !tab.pendingUrl && tab.url === page.href) {
-            return { status: 'not_found', message: 'Đã bỏ qua MST vì biểu mẫu tìm kiếm đứng yên 15 giây sau khi điền mã.' };
+            return { status: 'not_found', message: `Đã bỏ qua MST vì biểu mẫu tìm kiếm đứng yên ${FORM_STALL_MS / 1000} giây sau khi điền mã.` };
           }
         }
       } else {

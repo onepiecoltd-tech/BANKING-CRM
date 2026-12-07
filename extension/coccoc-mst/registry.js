@@ -71,8 +71,14 @@
     try {
       const action = button?.getAttribute('formaction') ?? form.getAttribute('action');
       const target = button?.getAttribute('formtarget') ?? form.getAttribute('target');
-      if (!['', '_self'].includes((target || '').trim().toLowerCase())) return null;
+      const frame = (target || '').trim().toLowerCase();
       const url = new URL(action || location.href, document.baseURI);
+      if (frame === '_top') {
+        const method = button?.getAttribute('formmethod') ?? form.getAttribute('method') ?? 'get';
+        return window === window.top && method.toLowerCase() === 'get' &&
+          url.href === 'https://masothue.com/Search/' ? url : null;
+      }
+      if (!['', '_self'].includes(frame)) return null;
       return mstSources.isRegistry(url.href) ? url : null;
     } catch {
       return null;
@@ -91,8 +97,8 @@
       el !== input && typeof el.click === 'function' && visible(el) &&
       (!el.form || el.form === form) &&
       !el.matches(':disabled,[aria-disabled="true"],[aria-haspopup],.dropdown-toggle,[data-toggle="dropdown"],[data-bs-toggle="dropdown"]') &&
-      (!el.hasAttribute('formaction') || Boolean(form && registryAction(form, el))) &&
-      ['', '_self'].includes((el.getAttribute('formtarget') || '').toLowerCase()) &&
+      (!(el.hasAttribute('formaction') || el.hasAttribute('formtarget') || el.hasAttribute('formmethod')) ||
+        Boolean(form && registryAction(form, el))) &&
       (!el.matches('a[href]') || ['', '_self'].includes(el.target) &&
         (el.origin === location.origin || /^javascript:void\(0\);?$/i.test(el.getAttribute('href').trim()))));
     const registrySubmit = buttons.find(el => el.matches('button.btn-search-submit[type="submit"]'));
