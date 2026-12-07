@@ -3,19 +3,17 @@
 Việc đọc trang do tiện ích "BankRM · Tra cứu MST" chạy trong Cốc Cốc của người dùng (thư mục extension/coccoc-mst,
 theo luồng Craftbyte Lead Hunter). Máy chủ không tự truy cập trang nguồn; nó chỉ:
   - cấp danh sách khách cần tra (GET /pending),
-  - nhận kết quả từ trình duyệt, KIỂM TRA LẠI (đúng MST của khách, tên tương đồng, URL nguồn thuộc trang hồ sơ công khai,
+  - nhận kết quả từ trình duyệt, KIỂM TRA LẠI (đúng MST của khách, URL nguồn thuộc trang hồ sơ công khai,
     SĐT hợp lệ) rồi lưu kèm URL nguồn + thời điểm,
   - chỉ điền vào ô còn TRỐNG của hồ sơ khách; không ghi đè dữ liệu người dùng đã nhập. Email không điền.
 """
 import re
-import unicodedata
 from datetime import datetime
 from typing import Optional
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from rapidfuzz.distance import Levenshtein
 from sqlalchemy import Column, DateTime, String, Text, JSON, inspect, text
 
 from src.accounts.deps import client_ip, current_user
@@ -56,34 +54,6 @@ with engine.begin() as conn:
 
 def _clean(s) -> str:
     return re.sub(r"\s+", " ", str(s or "")).strip()
-
-
-def _norm(v) -> str:
-    v = unicodedata.normalize("NFD", str(v or "")).replace("đ", "d").replace("Đ", "D")
-    words = re.sub(r"[^a-z0-9]+", " ", "".join(ch for ch in v if not unicodedata.combining(ch)).lower()).strip()
-    words = re.sub(r"\bcong ty\b", "cty", words)
-    words = re.sub(r"\btrach nhiem huu han\b", "tnhh", words)
-    words = re.sub(r"\bco phan\b", "cp", words)
-    return words
-
-
-def same_name(a, b) -> bool:
-    left_words, right_words = _norm(a), _norm(b)
-    # Ignore a leading legal form, while keeping the registered name intact.
-    left_core = re.sub(r"^(?:cty )?(?:tnhh|cp) ", "", left_words)
-    right_core = re.sub(r"^(?:cty )?(?:tnhh|cp) ", "", right_words)
-    if left_core and right_core and (left_core == right_core or
-        (min(len(left_core), len(right_core)) >= 3 and
-         (left_core == "bot giat " + right_core or right_core == "bot giat " + left_core))):
-        return True
-    left, right = left_words.replace(" ", ""), right_words.replace(" ", "")
-    if not left or not right:
-        return False
-    if left == right:
-        return True
-    # A similarity of at least 80% allows one edit per five characters.
-    limit = max(len(left), len(right)) // 5
-    return Levenshtein.distance(left, right, score_cutoff=limit) <= limit
 
 
 def allowed_source(raw: str, mst: str) -> bool:
@@ -154,8 +124,6 @@ def validate_result(c: CorpCustomer, body: ResultIn) -> dict:
     reasons = []
     if not MST_RE.fullmatch(mst) or _clean(body.taxCode) != mst:
         reasons.append("MST trên hồ sơ không trùng MST của khách")
-    if not body.name or not same_name(c.name, body.name):
-        reasons.append(f"tên trên hồ sơ ('{_clean(body.name)[:80]}') khác tên khách")
     if not body.sourceURL or not allowed_source(body.sourceURL, mst):
         reasons.append("URL nguồn không phải trang hồ sơ công khai được chấp nhận")
     if reasons:

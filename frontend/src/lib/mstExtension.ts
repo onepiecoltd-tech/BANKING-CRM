@@ -5,7 +5,7 @@ export interface ExtResult {
   representative?: string; address?: string; operatingStatus?: string; phone?: string; sourceURL?: string;
 }
 
-export const MST_PACKAGE = "/downloads/Craftbyte-tra-cuu-MST-1.1.21.zip";
+export const MST_PACKAGE = "/downloads/Craftbyte-tra-cuu-MST-1.1.22.zip";
 export interface LookupExtension { version: string; extensionId: string }
 const pending = new Map<string, (r: unknown) => void>();
 
@@ -29,24 +29,24 @@ function call<T>(action: string, extra: Record<string, unknown>, timeoutMs: numb
 }
 
 export async function connectLookup(): Promise<LookupExtension> {
-  const ext = await call<LookupExtension>("mst-top-search-connect", {}, 1500);
+  const ext = await call<LookupExtension>("mst-tax-code-only-connect", {}, 1500);
   if (ext?.extensionId && ext.version) return ext;
   const old = await call<{ version?: string }>("ping", {}, 1000);
   throw new Error(old?.version
-    ? `CRM nhận được tiện ích phiên bản ${old.version}. Hãy cập nhật lên 1.1.21 và tải lại tab CRM.`
+    ? `CRM nhận được tiện ích phiên bản ${old.version}. Hãy cập nhật lên 1.1.22 và tải lại tab CRM.`
     : "CRM chưa kết nối được tiện ích. Kiểm tra tiện ích đã bật và có quyền chạy trên trang CRM, sau đó tải lại tab.");
 }
 
 const LOOKUP_TIMEOUT_MS = 90_000 + 30_000 + 2_000;
 
-export async function extLookup(ext: LookupExtension, taxCode: string, name: string, signal: AbortSignal) {
+export async function extLookup(ext: LookupExtension, taxCode: string, signal: AbortSignal) {
   const deadline = Date.now() + LOOKUP_TIMEOUT_MS;
   const requestId = `${Date.now()}-${Math.random()}`;
   const cancel = () => window.postMessage({ channel: "bankrm-crm", action: "cancel", requestId, extensionId: ext.extensionId }, location.origin);
   signal.throwIfAborted();
   signal.addEventListener("abort", cancel, { once: true });
   try {
-    return await call<ExtResult>("mst-lookup", { extensionId: ext.extensionId, taxCode, name, deadline, requestId }, LOOKUP_TIMEOUT_MS);
+    return await call<ExtResult>("mst-lookup", { extensionId: ext.extensionId, taxCode, deadline, requestId }, LOOKUP_TIMEOUT_MS);
   } finally {
     signal.removeEventListener("abort", cancel);
   }
