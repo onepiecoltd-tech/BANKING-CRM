@@ -43,10 +43,10 @@ def lookup(handler, name=NAME):
         port = page.evaluate('''() => new Promise(resolve => {
           const id = 'connect';
           addEventListener('message', e => { if (e.data?.id === id && e.data.type === 'response') resolve(e.data.result); });
-          postMessage({channel:'bankrm-crm', id, action:'mst-form-skip-connect'}, location.origin);
+          postMessage({channel:'bankrm-crm', id, action:'mst-top-search-connect'}, location.origin);
           setTimeout(() => resolve(null), 2500);
         })''')
-        assert port and port["version"] == "1.1.19"
+        assert port and port["version"] == "1.1.21"
         return page.evaluate(LOOKUP_JS.replace("action: 'lookup'", "action: 'mst-lookup', extensionId: " + repr(port['extensionId'])), [MST, name])
     finally:
         ctx.close(); pw.stop()
@@ -366,8 +366,8 @@ def test_stuck_magnifier_then_next_code_in_same_tab():
     try:
         start = time.monotonic()
         result = page.evaluate(LOOKUP_JS, [MST, NAME])
-        assert result["status"] == "not_found" and "15 giây" in result["message"]
-        assert time.monotonic() - start < 30
+        assert result["status"] == "not_found" and "30 giây" in result["message"]
+        assert 30 <= time.monotonic() - start < 48
         source = next(p for p in ctx.pages if urlsplit(p.url).hostname == "masothue.com")
         assert source.locator("button").get_attribute("data-clicked") == "yes"
         result = page.evaluate(LOOKUP_JS, [next_code, NAME])
@@ -376,3 +376,38 @@ def test_stuck_magnifier_then_next_code_in_same_tab():
     finally:
         ctx.close()
         pw.stop()
+
+
+def test_reported_registry_top_search_form():
+    submitted = []
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, """<form class="navbar-search tax-search" method="get" action="/Search/" target="_top">
+              <input id="search" name="q" placeholder="Nhập mã số thuế" required>
+              <input type="hidden" name="type" value="auto">
+              <button type="submit" class="btn btn-secondary btn-search-submit"><i class="ec ec-search"></i></button>
+              </form>"""
+        if u.hostname == "masothue.com" and u.path == "/Search/":
+            submitted.append(parse_qs(u.query))
+            return 200, f'<a href="/{MST}-abc">Kết quả</a>'
+        return base(url)
+    result = lookup(route)
+    assert result["status"] == "matched" and result["taxCode"] == MST
+    assert submitted == [{"type": ["auto"], "q": [MST]}]
+
+
+def test_top_target_rejected_for_other_registry_path():
+    def route(url):
+        u = urlsplit(url)
+        if u.hostname == "coccoc.com":
+            return 200, "Không có kết quả"
+        if u.hostname == "masothue.com" and u.path == "/":
+            return 200, """<form action="/other/" method="get" target="_top">
+              <input name="q" placeholder="Nhập mã số thuế">
+              <button type="submit" class="btn-search-submit">Tìm</button></form>"""
+        return base(url)
+    result = lookup(route)
+    assert result["status"] == "error" and "Đích gửi" in result["message"]
