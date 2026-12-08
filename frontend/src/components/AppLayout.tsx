@@ -181,7 +181,7 @@ export function AppLayout() {
       .map((to) => catalog.find((i) => i.to === to)!)
       .filter((i) => i && (isAdmin || !i.adminOnly)),
   ];
-  const goalsNav = { to: "/goals", label: t("Phân giao KPI/OKR", "KPI & OKR assignments"), icon: Target };
+  const goalsNav = { to: "/goals", label: isAdmin ? t("Phân giao KPI/OKR", "KPI & OKR assignments") : t("KPI/OKR của tôi", "My KPIs & OKRs"), icon: Target };
   const ADMIN = adminNav().filter((i) => isAdmin || !i.adminOnly);
   const adminArea = path === "/administration" || adminNav().some((i) => i.to === path);
   const initials = (user?.full_name ?? "?")
@@ -233,7 +233,7 @@ export function AppLayout() {
         aria-label={t("Điều hướng chính", "Main navigation")}
       >
         {renderItem(
-          { to: "/", label: t("Điều hành", "Operations"), icon: LayoutDashboard },
+          { to: "/", label: isAdmin ? t("Điều hành", "Operations") : t("Bàn làm việc bán hàng", "Sales workspace"), icon: LayoutDashboard },
           prefix,
         )}
         {renderItem(goalsNav, prefix)}
@@ -332,7 +332,7 @@ export function AppLayout() {
               {[goalsNav, ...NAV, ...ADMIN].find((i) => i.to === location.pathname)?.label ??
                 (location.pathname === "/branch-ai"
                   ? t("Kết nối AI", "AI connections")
-                  : t("Điều hành", "Operations"))}
+                  : path === "/" && !isAdmin ? t("Bàn làm việc bán hàng", "Sales workspace") : t("Điều hành", "Operations"))}
             </span>
           </div>
           <div className="flex items-center gap-2 sm:gap-3">

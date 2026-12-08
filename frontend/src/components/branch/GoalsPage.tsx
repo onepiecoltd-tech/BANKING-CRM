@@ -1,25 +1,17 @@
 import { useState, type FormEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { milestones } from "../pages/corp/CampaignResults";
 import type { OutcomeKind } from "@/lib/corpApiExt";
 import { Plus, Target } from "lucide-react";
-import { raw } from "@/lib/corpApiExt";
-import { send, type Branch } from "@/lib/branch";
+import { useGoals, goalStatus, progress, type Goal, type Kind, type Workspace } from "@/lib/goals";
+import { send } from "@/lib/branch";
 import { useAuth } from "@/lib/auth";
 import { dateKey } from "@/lib/deadlines";
 import { t, getLang } from "@/lib/i18n";
 import { Btn, ErrBox, Modal, Spinner, inputCls } from "../pages/corp/shared";
 
-type Kind = "KPI" | "OKR";
-type Metric = { source?: OutcomeKind | null; evidence?: {id:number; name:string|null; customer_id:string|null; occurred:string; reference:string|null}[]; name: string; unit: string; baseline: number; target: number; actual: number };
-type Goal = {
-  id: number; version: number; kind: Kind; title: string; owner_id: number;
-  department: string; start: string; due: string; metrics: Metric[];
-};
-type Workspace = Pick<Branch, "departments" | "owners"> & { goals: Goal[] };
 const newMetric = () => ({ source:"", name: "", unit: "", baseline: "0", target: "" });
-const progress = (m: Metric) => (m.actual - m.baseline) / (m.target - m.baseline);
 const locale = () => getLang() === "vi" ? "vi-VN" : "en-GB";
 const displayDate = (s: string) => new Date(s + "T12:00:00").toLocaleDateString(locale());
 const displayNumber = (n: number) => n.toLocaleString(locale(), { maximumFractionDigits: 8 });
@@ -34,11 +26,6 @@ function businessDays(from: string, to: string) {
   }
   return total;
 }
-function status(goal: Goal, today: string) {
-  if (goal.metrics.every((m) => progress(m) >= 1)) return "done";
-  if (goal.due < today) return "late";
-  return goal.start > today ? "planned" : "active";
-}
 function statusLabel(value: string) {
   if (value === "done") return t("Đã đạt", "Achieved");
   if (value === "late") return t("Quá hạn", "Overdue");
@@ -52,19 +39,16 @@ export function GoalsPage() {
   const [department, setDepartment] = useState("");
   const [kind, setKind] = useState("");
   const [stage, setStage] = useState("");
-  const result = useQuery({
-    queryKey: ["goals", user?.id],
-    queryFn: () => raw<Workspace>("/api/branch/goals"),
-  });
+  const result = useGoals(user?.id);
   if (!result.data) return result.error ? <ErrBox error={result.error} /> : <Spinner />;
   const data = result.data;
   const today = dateKey();
   const filtered = data.goals.filter((g) => (!department || g.department === department) && (!kind || g.kind === kind));
-  const rows = filtered.filter((g) => !stage || status(g, today) === stage);
+  const rows = filtered.filter((g) => !stage || goalStatus(g, today) === stage);
   return (
     <main className="branch-desk">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="desk-title"><h1>{t("Phân giao KPI/OKR", "KPI & OKR assignments")}</h1></div>
+        <div className="desk-title"><h1>{isAdmin ? t("Phân giao KPI/OKR", "KPI & OKR assignments") : t("KPI/OKR của tôi", "My KPIs & OKRs")}</h1></div>
         {isAdmin && <Btn kind="primary" onClick={() => setEditing("new")}><Plus size={16} />{t("Giao chỉ tiêu", "Assign a goal")}</Btn>}
       </header>
       <div className="deadline-grid">
@@ -72,7 +56,7 @@ export function GoalsPage() {
           <button key={s} className={'deadline-card text-left ' + (stage === s ? "ring-1 ring-primary" : "")}
             aria-pressed={stage === s} onClick={() => setStage(stage === s ? "" : s)}>
             <span>{s ? statusLabel(s) : t("Tổng chỉ tiêu", "All goals")}</span>
-            <strong>{s ? filtered.filter((g) => status(g, today) === s).length : filtered.length}</strong>
+            <strong>{s ? filtered.filter((g) => goalStatus(g, today) === s).length : filtered.length}</strong>
           </button>
         ))}
       </div>
@@ -89,7 +73,7 @@ export function GoalsPage() {
         {!rows.length && <p className="desk-empty">{t("Chưa có chỉ tiêu trong danh sách này.", "No goals in this view.")}</p>}
         {rows.map((g) => {
           const dept = data.departments.find((d) => d.code === g.department);
-          const state = status(g, today);
+          const state = goalStatus(g, today);
           return (
             <article key={g.id} className="space-y-3 rounded-xl border border-border p-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
