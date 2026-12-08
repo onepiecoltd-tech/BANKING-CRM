@@ -124,7 +124,7 @@ export function BranchPage() {
       <header className="desk-title flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1>
-            {isAdmin ? t("Điều hành", "Operations") : t("Bàn làm việc bán hàng", "Sales workspace")}
+            {isAdmin ? t("Điều hành", "Operations") : "Dashboard"}
           </h1>
           <p>
             {isAdmin

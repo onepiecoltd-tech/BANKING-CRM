@@ -233,7 +233,7 @@ export function AppLayout() {
         aria-label={t("Điều hướng chính", "Main navigation")}
       >
         {renderItem(
-          { to: "/", label: isAdmin ? t("Điều hành", "Operations") : t("Bàn làm việc bán hàng", "Sales workspace"), icon: LayoutDashboard },
+          { to: "/", label: isAdmin ? t("Điều hành", "Operations") : "Dashboard", icon: LayoutDashboard },
           prefix,
         )}
         {renderItem(goalsNav, prefix)}
@@ -332,7 +332,7 @@ export function AppLayout() {
               {[goalsNav, ...NAV, ...ADMIN].find((i) => i.to === location.pathname)?.label ??
                 (location.pathname === "/branch-ai"
                   ? t("Kết nối AI", "AI connections")
-                  : path === "/" && !isAdmin ? t("Bàn làm việc bán hàng", "Sales workspace") : t("Điều hành", "Operations"))}
+                  : path === "/" && !isAdmin ? "Dashboard" : t("Điều hành", "Operations"))}
             </span>
           </div>
           <div className="flex items-center gap-2 sm:gap-3">
