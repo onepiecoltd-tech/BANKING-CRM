@@ -982,13 +982,14 @@ function WhatsAppQRPanel() {
     );
   }
 
-  if (status.qr) {
-    // Render QR using qrcode.react alternative: use an img tag with a QR API
-    const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(status.qr)}`;
+  if (status.state === "BRIDGE_UPDATE_REQUIRED") {
+    return <p>{t("Cập nhật dịch vụ WhatsApp trên VPS để hiển thị mã QR.", "Update the WhatsApp bridge on the server to display the QR code.")}</p>;
+  }
+  if (status.qr_image?.startsWith("data:image/png;base64,")) {
     return (
       <div className="rounded-lg border border-border/40 p-3 space-y-2 text-center">
         <p className="text-[10px] text-muted-foreground">{t("Scan with WhatsApp → Linked Devices")}</p>
-        <img src={qrImg} alt={t("WhatsApp QR")} className="w-36 h-36 mx-auto rounded border border-border/30" />
+        <img src={status.qr_image} alt={t("WhatsApp QR")} className="w-36 h-36 mx-auto rounded border border-border/30" />
         <div className="flex items-center justify-center gap-1.5 text-[10px] text-amber-400">
           <Loader2 className="w-3 h-3 animate-spin" /> Waiting for scan…
         </div>
@@ -1017,19 +1018,22 @@ function SendModal({
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const [accepted, setAccepted] = useState(0);
+  const [requestId] = useState(() => crypto.randomUUID());
   const [appSettings, setAppSettings] = useState<ApiSettings | null>(null);
   const [activeTab, setActiveTab] = useState<BackendTab>("whatsapp-web");
 
   // Sandbox state
   const [sandbox, setSandbox] = useState(true);
-  const [sandboxNumber, setSandboxNumber] = useState("+917838146286");
+  const [sandboxNumber, setSandboxNumber] = useState("");
 
   // Fetch settings + phone numbers on mount
   useEffect(() => {
     apiSettings.get().then((s) => {
       setAppSettings(s);
       setSandbox(s.whatsapp_sandbox ?? true);
-      setSandboxNumber(s.whatsapp_sandbox_number || "+917838146286");
+      setSandboxNumber(s.whatsapp_sandbox_number || "");
       if (s.sender_backend === "twilio") setActiveTab("twilio");
       else if (s.sender_backend === "whatsapp-web") setActiveTab("whatsapp-web");
       else setActiveTab("mock");
@@ -1063,13 +1067,17 @@ function SendModal({
     }));
     if (!items.length) { setSending(false); return; }
     try {
-      const res = await outreachApi.sendBatch(items, sandbox, sandboxNumber, activeTab);
+      const res = await outreachApi.sendBatch(items, sandbox, sandboxNumber, activeTab, requestId);
       setRows((prev) => prev.map((r) => {
         const result = res.results.find((x) => x.customer_id === r.customer_id);
         return result ? { ...r, sendResult: result } : r;
       }));
+      setAccepted(res.sent);
+      setSendError("");
       setSent(true);
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      setSendError(e instanceof Error ? e.message : t("Chưa xác nhận được lượt gửi", "Batch unconfirmed"));
+    }
     finally { setSending(false); }
   };
 
@@ -1077,7 +1085,7 @@ function SendModal({
   const canSend = sandbox
     ? sandboxNumber.trim().length > 6
     : rows.every((r) => r.phone.trim().length > 0);
-  const sentCount = rows.filter((r) => r.sendResult?.status?.startsWith("sent")).length;
+
 
   const TABS: { id: BackendTab; label: string; badge: string; color: string }[] = [
     { id: "whatsapp-web", label: t("WhatsApp Web"), badge: "Free", color: "text-emerald-400 border-emerald-400/40 bg-emerald-400/5" },
@@ -1214,7 +1222,7 @@ function SendModal({
           )}
           {rows.map((r, i) => {
             const res = r.sendResult;
-            const isSentOk = res?.status?.startsWith("sent");
+            const isSentOk = res?.status === "sent";
             const isErr = res?.status === "error";
             return (
               <div key={i} className={`rounded-xl border p-3 space-y-2 text-xs transition-colors ${
@@ -1232,6 +1240,8 @@ function SendModal({
                        res?.backend === "twilio"       ? t("Sent via Twilio") : t("Logged")}
                     </span>
                   )}
+                  {res && !isSentOk && !isErr && <span>{res.status === "sent_mock"
+                    ? t("Mô phỏng", "Simulated") : res.status === "unknown" ? t("Chưa xác nhận", "Unconfirmed") : t("Bị chặn", "Blocked")}</span>}
                   {isErr && (
                     <span className="flex items-center gap-1 text-rose-400 text-[10px]">
                       <AlertCircle className="w-3 h-3" /> {res?.error ?? "Error"}
@@ -1309,6 +1319,7 @@ function SendModal({
 
         {/* Footer */}
         <div className="px-5 pb-5 pt-3 border-t border-border flex-shrink-0 flex gap-2">
+          {sendError && <p role="alert" className="text-destructive">{sendError}</p>}
           {!sent ? (
             <>
               <button
@@ -1333,7 +1344,7 @@ function SendModal({
           ) : (
             <button onClick={onClose} className="flex-1 text-xs px-4 py-2.5 rounded-lg border border-border bg-muted/40 hover:bg-muted/60 flex items-center justify-center gap-1.5">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-              {sentCount} of {rows.length} sent — Close
+              {accepted} / {rows.length} · {t("Nhà cung cấp đã tiếp nhận", "Accepted by provider")}
             </button>
           )}
         </div>

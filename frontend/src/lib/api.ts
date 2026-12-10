@@ -165,7 +165,7 @@ export interface ApiSettings {
 export interface WhatsAppStatus {
   ready: boolean;
   state: string;   // "INITIALIZING" | "QR_READY" | "AUTHENTICATED" | "READY" | "SERVICE_DOWN"
-  qr?: string | null;
+  qr_image?: string | null;
   error?: string;
 }
 
@@ -272,9 +272,10 @@ export const outreach = {
   phone: (customer_id: string) =>
     get<{ customer_id: string; phone: string | null }>(`/api/outreach/phone/${customer_id}`),
 
-  sendBatch: (drafts: SendBatchItem[], sandbox: boolean, sandboxNumber: string, senderBackend?: string) =>
+  sendBatch: (drafts: SendBatchItem[], sandbox: boolean, sandboxNumber: string, senderBackend?: string, requestId?: string) =>
     post<SendBatchResponse>("/api/outreach/send-batch", {
       drafts,
+      request_id: requestId,
       sandbox,
       sandbox_number: sandboxNumber,
       ...(senderBackend ? { sender_backend: senderBackend } : {}),

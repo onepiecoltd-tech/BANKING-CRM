@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence, type Transition } from "framer-motion";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,6 @@ import {
   CheckSquare,
   Square,
   Loader2,
-  CheckCircle2,
   MessageCircle,
   RefreshCw,
   Users,
@@ -23,6 +22,7 @@ import {
   Phone,
   FlaskConical,
 } from "lucide-react";
+import { useAuth } from "@/lib/auth";
 import { t } from "@/lib/i18n";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -80,6 +80,11 @@ const LIFE_EVENT_EMOJI: Record<string, string> = {
   TRAVEL_FREQUENT: "✈️",
   LIFESTYLE_SPENDER: "💳",
   MEDICAL_LOAN_CANDIDATE: "🏥",
+};
+
+type Receipt = {
+  total: number; sent: number; failed: number; rejected: number;
+  simulated: number; pending: number; unknown: number; unsent: number; interrupted: boolean;
 };
 
 type Step = "configure" | "loading" | "review" | "sending" | "done";
@@ -309,6 +314,43 @@ export function CampaignPage() {
   // Step machine
   const [step, setStep] = useState<Step>("configure");
 
+  const { user } = useAuth();
+  const storageKey = user && `campaign-receipt-${user.id}`;
+  const [batchId, setBatchId] = useState("");
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const sending = useRef(false);
+
+  useEffect(() => {
+    const key = storageKey && sessionStorage.getItem(storageKey);
+    if (key) {
+      setBatchId(key);
+      setStep("done");
+    }
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!batchId || step !== "done") return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function reconcile() {
+      try {
+        const res = await fetch("/api/outreach/batches/" + batchId, { signal: controller.signal, cache: "no-store" });
+        if (!res.ok) throw new Error(String(res.status));
+        const result: Receipt = await res.json();
+        if (controller.signal.aborted) return;
+        setReceipt(result);
+        setError(null);
+        if (!result.pending && !result.interrupted) return;
+      } catch {
+        if (controller.signal.aborted) return;
+        setError(t("Chưa xác nhận được kết quả. CRM đang kiểm tra lại lượt gửi.", "Awaiting confirmation. CRM is checking this batch."));
+      }
+      timer = setTimeout(reconcile, 10000);
+    }
+    reconcile();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [batchId, step]);
+
   // Form state
   const [productId, setProductId] = useState<string>("PL001");
   const [segment, setSegment] = useState<Segment>("All");
@@ -326,10 +368,9 @@ export function CampaignPage() {
 
   // Sandbox
   const [sandbox, setSandbox] = useState(true);
-  const [sandboxNumber, setSandboxNumber] = useState("+917838146286");
+  const [sandboxNumber, setSandboxNumber] = useState("");
 
   // Derived
-  const selectedProduct = PRODUCTS.find((p) => p.id === productId)!;
   const selectedCount = selected.size;
 
   // ── Handlers ─────────────────────────────────────────────────────────────
@@ -366,14 +407,21 @@ export function CampaignPage() {
   }
 
   async function handleSend() {
-    if (!preview) return;
+    if (!preview || !storageKey || sending.current) return;
+    const key = crypto.randomUUID();
+    sessionStorage.setItem(storageKey, key);
+    sending.current = true;
+    setBatchId(key);
+    setReceipt(null);
+    setError(null);
     setStep("sending");
     const leads = preview.leads.filter((l) => selected.has(l.customer_id));
     try {
-      await fetch("/api/outreach/send-batch", {
+      const res = await fetch("/api/outreach/send-batch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          request_id: key,
           drafts: leads.map((l) => ({
             customer_id: l.customer_id,
             customer_name: l.name,
@@ -385,16 +433,29 @@ export function CampaignPage() {
           })),
           sandbox,
           sandbox_number: sandbox ? sandboxNumber : "",
-          sender_backend: "twilio",   // use Twilio for reliable delivery
         }),
       });
+      if (!res.ok && [401, 403, 404, 422].includes(res.status)) {
+        sessionStorage.removeItem(storageKey);
+        setBatchId("");
+        const reason = await res.json().catch(() => ({}));
+        setError(typeof reason.detail === "string" ? reason.detail : t("Lượt gửi bị từ chối", "Batch rejected"));
+        setStep("review");
+        return;
+      }
+      if (res.ok) setReceipt(await res.json());
     } catch {
-      // Proceed to done even on error for demo purposes
+      setError(t("Mất kết nối. Đang đối chiếu lượt gửi.", "Connection interrupted. Checking the batch receipt."));
+    } finally {
+      sending.current = false;
     }
     setStep("done");
   }
 
   function handleReset() {
+    if (storageKey) sessionStorage.removeItem(storageKey);
+    setBatchId("");
+    setReceipt(null);
     setStep("configure");
     setPreview(null);
     setSelected(new Set());
@@ -596,6 +657,7 @@ export function CampaignPage() {
         )}
 
         {/* ── Step 2: Review ────────────────────────────────────────────────── */}
+        {step === "review" && error && <p role="alert" className="text-destructive">{error}</p>}
         {step === "review" && preview && (
           <motion.div key="review" {...slideIn}>
             {/* Campaign summary strip */}
@@ -683,7 +745,7 @@ export function CampaignPage() {
                       onChange={(e) => setSandboxNumber(e.target.value)}
                       onClick={(e) => e.stopPropagation()}
                       className="font-mono text-xs bg-amber-500/5 border border-amber-500/30 rounded px-2 py-1 text-amber-200 outline-none w-36"
-                      placeholder="+917838146286"
+                      placeholder="+84…"
                     />
                     <span className="text-[10px] text-amber-400/60">{t("All messages → this number")}</span>
                   </>
@@ -706,7 +768,7 @@ export function CampaignPage() {
                 <Button
                   size="lg"
                   onClick={handleSend}
-                  disabled={selectedCount === 0}
+                  disabled={selectedCount === 0 || (sandbox && !sandboxNumber.trim())}
                   className="gradient-primary text-primary-foreground shadow-glow font-semibold gap-2"
                 >
                   <MessageCircle className="w-4 h-4" />
@@ -748,17 +810,24 @@ export function CampaignPage() {
         {step === "done" && (
           <motion.div key="done" {...slideIn}>
             <Card className="p-12 flex flex-col items-center gap-6 border-border/60 text-center">
-              <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 grid place-items-center">
-                <CheckCircle2 className="w-8 h-8 text-emerald-400" />
-              </div>
-              <div>
-                <h2 className="text-2xl font-display font-bold mb-2">{t("Campaign Sent!")}</h2>
-                <p className="text-muted-foreground">
-                  {selectedCount} messages delivered via WhatsApp
-                </p>
-                <p className="text-sm text-muted-foreground mt-1">
-                  Follow-up scheduled for Day 3 · Product: {selectedProduct.label}
-                </p>
+              <div aria-live="polite">
+                <h2 className="text-2xl font-display font-bold mb-2">{t("Kết quả gửi chiến dịch", "Campaign send results")}</h2>
+                {receipt && (
+                  <dl className="grid grid-cols-2 gap-x-8 gap-y-2 text-left">
+                    {[
+                      [t("Nhà cung cấp đã tiếp nhận", "Accepted by provider"), receipt.sent],
+                      [t("Bị chặn", "Blocked"), receipt.rejected],
+                      [t("Gửi lỗi", "Failed"), receipt.failed],
+                      [t("Mô phỏng", "Simulated"), receipt.simulated],
+                      [t("Chưa xác nhận", "Unconfirmed"), receipt.unknown],
+                      [t("Chờ kết quả", "Pending"), receipt.pending],
+                      [t("Chưa bắt đầu", "Not started"), receipt.unsent],
+                    ].map(([label, count]) => <div key={label}><dt>{label}</dt><dd className="font-bold">{count}</dd></div>)}
+                  </dl>
+                )}
+                {error && <p role="alert" className="mt-2">{error}</p>}
+                {!receipt && !error && <p>{t("Đang lấy kết quả gửi…", "Checking batch receipt…")}</p>}
+                <small>{batchId}</small>
               </div>
 
               <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">

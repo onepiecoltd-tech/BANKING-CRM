@@ -356,7 +356,7 @@ def main():
         r = c.post(f"{LK}/{lid}/result", headers=H(stf), json={**good, "sourceURL": "https://evil.example/0313277810-x"})
         check("URL nguồn lạ thì bỏ", r.json()["status"] == "not_found", r.text)
         r = c.post(f"{LK}/{lid}/result", headers=H(stf), json={**good, "name": "CÔNG TY KHÁC HẲN"})
-        check("tên khác thì bỏ", r.json()["status"] == "not_found", r.text)
+        check("đúng MST được ghi nhận khi doanh nghiệp đổi tên", r.json()["status"] == "matched" and r.json()["tax_code"] == good["taxCode"], r.text)
         good.update(fields={"Địa chỉ Thuế": "Khu A", "Loại hình DN": "Công ty TNHH"}, businessType="Công ty TNHH")
         r = c.post(f"{LK}/{lid}/result", headers=H(stf), json=good)
         saved = c.get(f"{LK}/{lid}", headers=H(stf)).json()

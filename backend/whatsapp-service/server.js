@@ -15,6 +15,7 @@
 
 const { Client, LocalAuth } = require("whatsapp-web.js");
 const qrcode  = require("qrcode-terminal");
+const QRCode = require("qrcode");
 const express = require("express");
 const http    = require("http");
 
@@ -25,6 +26,7 @@ const AI_AUTO_REPLY  = process.env.AI_AUTO_REPLY  !== "false"; // default ON
 // ── State ─────────────────────────────────────────────────────────────────────
 let clientReady = false;
 let latestQR    = null;
+let qrImage     = null;
 let clientState = "INITIALIZING";
 
 // In-memory ring buffer — last 100 incoming messages for the dashboard
@@ -45,7 +47,11 @@ const client = new Client({
 });
 
 client.on("qr", (qr) => {
-  latestQR    = qr;
+  latestQR = qr;
+  qrImage = null;
+  QRCode.toDataURL(qr, { width: 300, margin: 4 }).then((image) => {
+    if (latestQR === qr) qrImage = image;
+  }).catch(() => console.error("WhatsApp QR image unavailable"));
   clientState = "QR_READY";
   console.log("\n── Scan this QR code with WhatsApp ──────────────────────────");
   qrcode.generate(qr, { small: true });
@@ -55,6 +61,7 @@ client.on("qr", (qr) => {
 client.on("authenticated", () => {
   clientState = "AUTHENTICATED";
   latestQR    = null;
+  qrImage     = null;
   console.log("✅ WhatsApp authenticated — session saved");
 });
 
@@ -62,11 +69,13 @@ client.on("ready", () => {
   clientReady = true;
   clientState = "READY";
   latestQR    = null;
+  qrImage     = null;
   console.log(`🟢 WhatsApp client ready — service on http://localhost:${PORT}`);
   console.log(`   AI auto-reply: ${AI_AUTO_REPLY ? "ON" : "OFF"}`);
 });
 
 client.on("disconnected", (reason) => {
+  latestQR = qrImage = null;
   clientReady = false;
   clientState = "DISCONNECTED";
   console.log("🔴 WhatsApp disconnected:", reason);
@@ -140,6 +149,7 @@ app.use(express.json());
 
 // Visual status page
 app.get("/", (_req, res) => {
+  res.set("Cache-Control", "no-store");
   if (clientReady) {
     return res.send(`<html><body style="background:#111;color:#4ade80;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;flex-direction:column;gap:16px">
       <div style="font-size:48px">✅</div>
@@ -147,16 +157,15 @@ app.get("/", (_req, res) => {
       <div style="color:#888">Incoming messages will get AI replies automatically</div>
     </body></html>`);
   }
-  if (!latestQR) {
+  if (!qrImage) {
     return res.send(`<html><body style="background:#111;color:#aaa;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;flex-direction:column;gap:16px">
       <div style="font-size:32px">⏳</div><div style="font-size:20px">Starting… (${clientState})</div>
       <script>setTimeout(()=>location.reload(),5000)</script>
     </body></html>`);
   }
-  const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(latestQR)}`;
   res.send(`<html><body style="background:#111;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;flex-direction:column;gap:20px">
     <div style="font-size:20px;font-weight:bold">📱 Scan with WhatsApp → Linked Devices</div>
-    <img src="${qrImg}" style="border-radius:16px;border:4px solid #333" width="260" height="260"/>
+    <img src="${qrImage}" style="border-radius:16px;border:4px solid #333" width="260" height="260"/>
     <script>setTimeout(()=>location.reload(),5000)</script>
   </body></html>`);
 });
@@ -164,9 +173,7 @@ app.get("/", (_req, res) => {
 app.get("/status", (_req, res) => res.json({ ready: clientReady, state: clientState }));
 
 app.get("/qr", (_req, res) => {
-  if (clientReady) return res.json({ ready: true, qr: null });
-  if (!latestQR)   return res.json({ ready: false, qr: null, state: clientState });
-  res.json({ ready: false, qr: latestQR, state: clientState });
+  res.set("Cache-Control", "no-store").json({ ready: clientReady, state: clientState, qr_image: qrImage });
 });
 
 // Last N incoming replies (for dashboard polling)

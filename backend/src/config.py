@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     twilio_whatsapp_content_sid: str = ""  # Content API template SID for rich messages
     whatsapp_service_url: str = "http://localhost:3001"  # WhatsApp Web JS service
     whatsapp_sandbox: bool = True                         # True = all msgs → sandbox number
-    whatsapp_sandbox_number: str = "+917838146286"        # default sandbox recipient
+    whatsapp_sandbox_number: str = ""        # default sandbox recipient
 
     # Application Configuration
     debug: bool = False

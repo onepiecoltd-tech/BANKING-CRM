@@ -8,8 +8,10 @@ import secrets
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import Column, Date, DateTime, Integer, String, or_
+from sqlalchemy import Column, Date, DateTime, Integer, String, func
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.sqlite import insert
+from . import health
 
 from src.accounts.deps import current_user
 from src.accounts.models import AppUser
@@ -30,6 +32,25 @@ class Subscription(Base):
     last_digest = Column(Date)
 
 
+class DigestAttempt(Base):
+    __tablename__ = "telegram_digest_attempts"
+    user_id = Column(Integer, primary_key=True)
+    day = Column(Date, primary_key=True)
+    status = Column(String, nullable=False)
+    retry_at = Column(DateTime)
+
+
+class TelegramError(Exception):
+    def __init__(self, status, retry_after=60):
+        super().__init__("Telegram request failed")
+        self.status = status
+        self.retry_after = retry_after
+
+
+def bot_name():
+    return os.getenv("CRM_TELEGRAM_BOT", "")
+
+
 def enabled():
     return bool(
         os.getenv("CRM_TELEGRAM_TOKEN")
@@ -47,15 +68,36 @@ def call(method, body):
         timeout=12,
         allow_redirects=False,
     )
-    if res.status_code != 200 or not res.json().get("ok"):
-        raise RuntimeError("Telegram unavailable")
-    return res.json()["result"]
+    data = res.json()
+    if not res.ok or not data.get("ok"):
+        code = data.get("error_code", res.status_code)
+        raise TelegramError(code, (data.get("parameters") or {}).get("retry_after", 60))
+    return data["result"]
 
 
 @router.get("")
 def status(user=Depends(current_user), db=Depends(get_db)):
     sub = db.get(Subscription, user.id)
-    return {"configured": enabled(), "linked": bool(sub and sub.chat)}
+    latest = (
+        (
+            db.query(DigestAttempt)
+            .filter_by(user_id=user.id)
+            .order_by(DigestAttempt.day.desc())
+            .first()
+        )
+        if sub and sub.chat
+        else None
+    )
+    return {
+        "configured": enabled(),
+        "linked": bool(sub and sub.chat),
+        "last_digest": db.query(func.max(DigestAttempt.day))
+        .filter_by(user_id=user.id, status="accepted")
+        .scalar()
+        if latest
+        else None,
+        "attempt": {"day": latest.day, "status": latest.status} if latest else None,
+    }
 
 
 @router.post("/link")
@@ -110,7 +152,7 @@ def process(db, update):
         db.rollback()
 
 
-def tick(db):
+def poll(db):
     updates = call(
         "getUpdates", {"limit": 100, "timeout": 0, "allowed_updates": ["message"]}
     )
@@ -121,6 +163,82 @@ def tick(db):
             "getUpdates",
             {"offset": updates[-1]["update_id"] + 1, "limit": 1, "timeout": 0},
         )
+
+
+def send_digest(db, sub, today, due, late):
+    uid, chat = sub.user_id, sub.chat
+    if sub.last_digest and sub.last_digest >= today:
+        return
+    attempt = db.execute(
+        insert(DigestAttempt)
+        .values(user_id=uid, day=today, status="pending")
+        .on_conflict_do_nothing()
+    )
+    if not attempt.rowcount:
+        retry = (
+            db.query(DigestAttempt)
+            .filter_by(user_id=uid, day=today, status="retry")
+            .filter(DigestAttempt.retry_at <= datetime.utcnow())
+            .update({DigestAttempt.status: "pending"}, synchronize_session=False)
+        )
+        if not retry:
+            db.rollback()
+            return
+    db.commit()
+    row = db.get(DigestAttempt, (uid, today))
+    if not db.query(Subscription).filter_by(user_id=uid, chat=chat).first():
+        row.status = "unlinked"
+        db.commit()
+        return
+    try:
+        call(
+            "sendMessage",
+            {
+                "chat_id": chat,
+                "text": f"Hôm nay có {due} việc đến hạn và {late} việc quá hạn.",
+                "reply_markup": {
+                    "inline_keyboard": [
+                        [{"text": "Mở CRM", "url": "https://crm.craftbyte.asia/"}]
+                    ]
+                },
+            },
+        )
+    except TelegramError as exc:
+        if exc.status == 429:
+            row.status = "retry"
+            row.retry_at = datetime.utcnow() + timedelta(
+                seconds=max(1, int(exc.retry_after))
+            )
+        else:
+            row.status = "failed" if 400 <= exc.status < 500 else "unknown"
+        health.record(
+            db,
+            "telegram",
+            bot_name(),
+            "digest",
+            "reauth" if exc.status == 401 else "error",
+        )
+    except Exception:
+        row.status = "unknown"
+        health.record(db, "telegram", bot_name(), "digest", "error")
+    else:
+        row.status = "accepted"
+        db.query(Subscription).filter_by(user_id=uid, chat=chat).update(
+            {Subscription.last_digest: today}, synchronize_session=False
+        )
+        health.record(db, "telegram", bot_name(), "digest", "ok")
+    db.commit()
+
+
+def tick(db):
+    try:
+        poll(db)
+    except Exception as exc:
+        db.rollback()
+        health.record(db, "telegram", bot_name(), "poll", health.error_status(exc))
+    else:
+        health.record(db, "telegram", bot_name(), "poll", "ok")
+    db.commit()
     now = datetime.now(VN)
     if now.hour != 8:
         return
@@ -153,29 +271,4 @@ def tick(db):
         )
         if not (due or late):
             continue
-        chat = sub.chat
-        reserved = (
-            db.query(Subscription)
-            .filter(
-                Subscription.user_id == owner.id,
-                Subscription.chat == chat,
-                or_(
-                    Subscription.last_digest.is_(None), Subscription.last_digest < today
-                ),
-            )
-            .update({Subscription.last_digest: today}, synchronize_session=False)
-        )
-        db.commit()
-        if reserved:
-            call(
-                "sendMessage",
-                {
-                    "chat_id": chat,
-                    "text": f"Hôm nay có {due} việc đến hạn và {late} việc quá hạn.",
-                    "reply_markup": {
-                        "inline_keyboard": [
-                            [{"text": "Mở CRM", "url": "https://crm.craftbyte.asia/"}]
-                        ]
-                    },
-                },
-            )
+        send_digest(db, sub, today, due, late)

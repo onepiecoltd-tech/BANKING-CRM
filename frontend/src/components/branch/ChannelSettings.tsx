@@ -12,6 +12,25 @@ export const useChannels = () =>
     queryKey: ["channels"],
     queryFn: () => raw<Record<Provider, boolean>>("/api/channels"),
   });
+type Observation = {status: string; success_at: string | null; error_at: string | null};
+type Health = Record<Provider | "telegram", Record<string, Observation>>;
+
+function activity(rows: Record<string, Observation> | undefined, op: string, label: string) {
+  const row = rows?.[op];
+  const time = (iso: string) => new Date(iso).toLocaleString();
+  let state = t("Chưa có ghi nhận", "No observations yet");
+  if (row) {
+    state = row.status === "reauth" ? t("Kiểm tra quyền kết nối", "Check authorization")
+      : row.status !== "ok" ? t("Gặp lỗi", "Failed")
+      : (op === "sync" || op === "poll") && row.success_at && Date.now() - Date.parse(row.success_at) > 600000
+        ? t("Quá 10 phút chưa cập nhật", "No update for over 10 minutes") : t("Thành công", "Successful");
+  }
+  return <p className="text-sm">{label} · {state}
+    {row?.success_at && <small className="block">{t("Thành công gần nhất", "Last success")} · {time(row.success_at)}</small>}
+    {row?.error_at && <small className="block">{t("Lỗi gần nhất", "Last failure")} · {time(row.error_at)}</small>}
+  </p>;
+}
+
 type Pending = {
   id: number;
   provider: Provider;
@@ -24,9 +43,13 @@ export function ChannelSettings() {
   const { isAdmin, user } = useAuth(),
     qc = useQueryClient(),
     q = useChannels();
+  const health = useQuery({
+    queryKey: ["channels", "health", user?.id], enabled: isAdmin,
+    queryFn: () => raw<Health>("/api/channels/health"), refetchInterval: 30000,
+  });
   const tg = useQuery({
     queryKey: ["telegram", user?.id],
-    queryFn: () => raw<{ configured: boolean; linked: boolean }>("/api/channels/telegram"),
+    queryFn: () => raw<{ configured: boolean; linked: boolean; last_digest: string | null; attempt: { day: string; status: string } | null }>("/api/channels/telegram"),
     refetchInterval: 15000,
   });
   const waiting = useQuery({
@@ -71,6 +94,16 @@ export function ChannelSettings() {
             "Receive due and overdue counts at 08:00 Vietnam time on days with outstanding work.",
           )}
         </p>
+        {isAdmin && tg.data?.configured && <>
+          {activity(health.data?.telegram, "poll", t("Kiểm tra bot", "Bot polling"))}
+          {activity(health.data?.telegram, "digest", t("Gửi nhắc hạn", "Send reminders"))}
+        </>}
+        {tg.data?.last_digest && <p>{t("Lần nhắc hạn thành công", "Last accepted reminder")} · {tg.data.last_digest}</p>}
+        {tg.data?.attempt && tg.data.attempt.status !== "accepted" && <p>{t("Lần nhắc gần nhất", "Last attempt")} · {tg.data.attempt.day} · {
+          tg.data.attempt.status === "retry" ? t("Chờ thử lại", "Awaiting retry")
+          : tg.data.attempt.status === "failed" ? t("Bị từ chối", "Rejected")
+          : t("Chưa xác nhận", "Unconfirmed")
+        }</p>}
         {!tg.data && !tg.error ? (
           <Spinner />
         ) : tg.data?.linked ? (
@@ -94,13 +127,18 @@ export function ChannelSettings() {
         <h2>{t("Kênh hội thoại doanh nghiệp", "Corporate conversation channels")}</h2>
         {q.data &&
           (Object.keys(providerNames) as Provider[]).map((p) => (
-            <div key={p} className="flex justify-between border-b border-border py-2">
+            <div key={p} className="space-y-1 border-b border-border py-2">
               <strong>{providerNames[p]}</strong>
-              <span>
+              <span className="ml-3">
                 {q.data[p]
                   ? t("Đã cấu hình trên VPS", "Configured on VPS")
                   : t("Chờ cấp quyền kết nối", "Awaiting authorization")}
               </span>
+              {isAdmin && q.data[p] && <>
+                {p === "zalo" ? activity(health.data?.[p], "receive", t("Nhận tin", "Inbound"))
+                  : activity(health.data?.[p], "sync", t("Đồng bộ hộp thư", "Mailbox sync"))}
+                {activity(health.data?.[p], "send", t("Gửi tin", "Outbound"))}
+              </>}
             </div>
           ))}
       </section>
@@ -140,7 +178,7 @@ export function ChannelSettings() {
         </section>
       )}
       <ErrBox
-        error={q.error ?? tg.error ?? waiting.error ?? bind.error ?? pair.error ?? leave.error}
+        error={q.error ?? health.error ?? tg.error ?? waiting.error ?? bind.error ?? pair.error ?? leave.error}
       />
     </main>
   );

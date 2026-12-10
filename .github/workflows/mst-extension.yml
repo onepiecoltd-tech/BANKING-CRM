@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'extension/**'
+      - 'backend/src/corporate/lookup.py'
+      - 'backend/tests/test_corp_full.py'
+      - 'frontend/src/lib/mstExtension.ts'
+      - 'frontend/src/components/pages/corp/useCustomerLookup.ts'
       - '.github/workflows/mst-extension.yml'
 permissions:
   contents: read
