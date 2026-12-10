@@ -240,15 +240,22 @@ def tick(db):
         health.record(db, "telegram", bot_name(), "poll", "ok")
     db.commit()
     now = datetime.now(VN)
-    if now.hour != 8:
-        return
-    for sub, owner in (
+    today = now.date()
+    recipients = (
         db.query(Subscription, AppUser)
         .join(AppUser, AppUser.id == Subscription.user_id)
         .filter(Subscription.chat.isnot(None), AppUser.is_active.is_(True))
-        .all()
-    ):
-        today = now.date()
+    )
+    if now.hour != 8:
+        # A provider rate limit at 08:59 can extend beyond the morning window.
+        recipients = recipients.join(
+            DigestAttempt, DigestAttempt.user_id == Subscription.user_id
+        ).filter(
+            DigestAttempt.day == today,
+            DigestAttempt.status == "retry",
+            DigestAttempt.retry_at <= datetime.utcnow(),
+        )
+    for sub, owner in recipients.all():
         tasks = db.query(WorkItem).filter(
             WorkItem.owner_id == owner.id, WorkItem.status != "done"
         )

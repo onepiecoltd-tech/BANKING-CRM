@@ -189,3 +189,41 @@ def test_interrupted_batch_exposes_unconfirmed_and_unstarted_without_replaying(d
         and receipt["sent"] == receipt["unknown"] == receipt["unsent"] == 1
     )
     assert receipt["pending"] == 0
+
+
+def test_rate_limited_digest_can_finish_after_9am(db):
+    from src.accounts.models import AppUser
+    from src.branch.router import WorkItem
+    from src.corporate.results import VN
+
+    now = datetime.now(VN).replace(hour=9, minute=5)
+    for uid in (11, 12):
+        subscription(db, uid)
+        db.add(
+            AppUser(
+                id=uid,
+                username=str(uid),
+                full_name=str(uid),
+                role="staff",
+                password_hash="fixture",
+            )
+        )
+        db.add(WorkItem(title="Task", department="khdn", owner_id=uid, due=now.date()))
+    db.add(
+        telegram.DigestAttempt(
+            user_id=11,
+            day=now.date(),
+            status="retry",
+            retry_at=datetime.utcnow() - timedelta(minutes=1),
+        )
+    )
+    db.commit()
+    with (
+        patch.object(telegram, "datetime", wraps=datetime) as clock,
+        patch.object(telegram, "poll"),
+        patch.object(telegram, "call") as call,
+    ):
+        clock.now.return_value = now
+        telegram.tick(db)
+    assert call.call_count == 1 and call.call_args.args[1]["chat_id"] == "11"
+    assert db.get(telegram.Subscription, 11).last_digest == now.date()
