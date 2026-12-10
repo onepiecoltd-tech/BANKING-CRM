@@ -4,7 +4,7 @@ Outreach sending tool — multi-backend WhatsApp delivery.
 Backends (SENDER_BACKEND env var):
   whatsapp-web  — free, uses your own WhatsApp via QR session (local Node service)
   twilio        — Twilio WhatsApp API with rich Content template + quick-reply buttons
-  mock          — dev/demo mode; logs to DB, returns mock status
+  mock          — dev/demo mode; returns a simulated result
 
 Twilio template (Content SID: TWILIO_WHATSAPP_CONTENT_SID):
   Hi {{1}}! 🎉 You've been *pre-approved* for a {{2}}:
@@ -74,7 +74,7 @@ def _send_via_whatsapp_web(phone_number: str, message: str) -> Dict[str, Any]:
         with urllib.request.urlopen(req, timeout=10) as resp:
             data = _json.loads(resp.read())
             return {
-                "status": data.get("status", "sent"),
+                "status": data.get("status", "unknown"),
                 "messageId": data.get("messageId"),
                 "to": phone_number,
                 "preview": message[:100] + ("…" if len(message) > 100 else ""),
@@ -82,11 +82,11 @@ def _send_via_whatsapp_web(phone_number: str, message: str) -> Dict[str, Any]:
     except urllib.error.HTTPError as e:
         raw = e.read()
         body = _json.loads(raw) if raw else {}
-        return {"status": "error", "error": body.get("error", str(e))}
+        return {"status": "error" if 400 <= e.code < 500 else "unknown", "error": body.get("error", "Bridge unavailable")}
     except Exception as exc:
         return {
-            "status": "error",
-            "error": f"WhatsApp service unreachable: {exc}. Run: cd whatsapp-service && node server.js",
+            "status": "unknown",
+            "error": "WhatsApp bridge did not confirm the result",
         }
 
 
@@ -171,6 +171,7 @@ def _send_via_twilio(phone_number: str, message: str) -> Dict[str, Any]:
       2. Body text fallback — if Content SID missing or variables unparseable
     """
     try:
+        from twilio.base.exceptions import TwilioRestException
         from twilio.rest import Client as TwilioClient  # type: ignore
     except ImportError:
         return {"status": "error", "error": "twilio package not installed — run: pip install twilio"}
@@ -214,9 +215,11 @@ def _send_via_twilio(phone_number: str, message: str) -> Dict[str, Any]:
                         f"[Quick-reply buttons: ✅ Yes | 📞 Call Me | ❌ Not Now]"
                     ),
                 }
-            except Exception as e:
-                # If template fails (e.g. not sandbox-approved) fall through to body
-                pass
+            except TwilioRestException as exc:
+                if exc.status != 400:
+                    return {"status": "error" if 400 <= exc.status < 500 else "unknown", "error": "Twilio rejected or could not confirm the template"}
+            except Exception:
+                return {"status": "unknown", "error": "Twilio did not confirm the template"}
 
     # ── Fallback: body text ───────────────────────────────────────────────────
     try:
@@ -232,8 +235,10 @@ def _send_via_twilio(phone_number: str, message: str) -> Dict[str, Any]:
             "backend_detail": "twilio/body",
             "preview": message[:100] + ("…" if len(message) > 100 else ""),
         }
-    except Exception as exc:
-        return {"status": "error", "error": str(exc)}
+    except TwilioRestException as exc:
+        return {"status": "error" if 400 <= exc.status < 500 else "unknown", "error": f"Twilio HTTP {exc.status}"}
+    except Exception:
+        return {"status": "unknown", "error": "Twilio did not confirm the result"}
 
 
 # ── Spam Score ────────────────────────────────────────────────────────────────
@@ -319,6 +324,7 @@ def send_outreach_message(
     message: str,
     product_id: str,
     framework_used: Optional[str] = None,
+    sender_backend: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Send a WhatsApp outreach message to a customer and log to CRM.
@@ -356,34 +362,24 @@ def send_outreach_message(
             "message": "Message blocked by spam filter. Please revise before sending.",
         }
 
-    logged = log_outreach(
-        customer_id=customer_id,
-        message=message,
-        product_id=product_id,
-        channel="whatsapp",
-        framework_used=framework_used,
-    )
-
-    backend = (settings.sender_backend or "mock").lower()
-
+    backend = (sender_backend or settings.sender_backend or "mock").lower()
     if backend == "whatsapp-web":
         result = _send_via_whatsapp_web(phone_number, message)
-        return {"interaction_id": logged["interaction_id"], "customer_id": customer_id,
-                "backend": "whatsapp-web", "timestamp": datetime.utcnow().isoformat(), **result}
-
-    if backend == "twilio":
+    elif backend == "twilio":
         result = _send_via_twilio(phone_number, message)
-        return {"interaction_id": logged["interaction_id"], "customer_id": customer_id,
-                "backend": "twilio", "timestamp": datetime.utcnow().isoformat(), **result}
+    elif backend == "mock":
+        result = {"status": "sent_mock", "to": phone_number, "preview": message[:120]}
+    else:
+        result = {"status": "error", "error": "Unsupported messaging backend"}
 
-    # mock
-    return {
-        "interaction_id": logged["interaction_id"],
-        "customer_id": customer_id,
-        "backend": "mock",
-        "status": "sent_mock",
-        "to": phone_number,
-        "preview": message[:120] + ("…" if len(message) > 120 else ""),
-        "timestamp": datetime.utcnow().isoformat(),
-        "note": "Set SENDER_BACKEND=twilio or whatsapp-web in .env to send real messages.",
-    }
+    if result.get("status") == "sent":
+        try:
+            logged = log_outreach(customer_id, message, product_id, "whatsapp", framework_used)
+            result["interaction_id"] = logged["interaction_id"]
+        except Exception:
+            # Preserve the provider receipt if the optional CRM history write fails.
+            import logging
+            logging.getLogger(__name__).error("Accepted outreach could not be recorded in interaction history")
+            result["history_error"] = True
+    return {"customer_id": customer_id, "backend": backend,
+            "timestamp": datetime.utcnow().isoformat(), **result}

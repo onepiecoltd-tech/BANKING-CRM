@@ -36,6 +36,13 @@ def account(provider):
 def req(method, url, **args):
     res = requests.request(method, url, timeout=(5, 18), allow_redirects=False, **args)
     if not 200 <= res.status_code < 300:
+        if res.status_code == 400 and args.get("data", {}).get("grant_type") == "refresh_token":
+            try:
+                error = res.json().get("error")
+            except (ValueError, AttributeError):
+                error = None
+            if error in ("invalid_grant", "invalid_client"):
+                raise ProviderError(401)
         raise ProviderError(res.status_code)
     return res
 

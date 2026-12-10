@@ -27,7 +27,7 @@ from src.corporate.models import (
     CorpCampaignTarget,
 )
 from src.database import Base, get_db
-from . import providers as P
+from . import health, providers as P
 
 router = APIRouter(prefix="/api/channels", tags=["business-channels"])
 Channel = Literal["gmail", "outlook", "zalo"]
@@ -71,6 +71,14 @@ class Cursor(Base):
 @router.get("")
 def channels(user=Depends(current_user)):
     return {p: P.configured(p) for p in P.REQUIRED}
+
+
+@router.get("/health")
+def channel_health(admin=Depends(require_admin), db=Depends(get_db)):
+    from . import telegram
+    rows = {p: health.observations(db, p, P.account(p)) for p in P.REQUIRED}
+    rows["telegram"] = health.observations(db, "telegram", telegram.bot_name())
+    return rows
 
 
 def find_customer(db, provider, sender):
@@ -217,6 +225,7 @@ def sync_mail(db, provider):
     if not cursor:
         cursor = Cursor(key=identity)
         db.add(cursor)
+    health.record(db, provider, P.account(provider), "sync", "ok")
     cursor.cursor = next_link
     db.commit()
 
@@ -314,6 +323,8 @@ async def zalo_event(request: Request, db=Depends(get_db)):
             str(message.get("text", "")),
             when,
         )
+        health.record(db, "zalo", P.account("zalo"), "receive", "ok")
+        db.commit()
     return {"ok": True}
 
 
@@ -420,7 +431,9 @@ def send(cid: str, body: Dispatch, user=Depends(current_user), db=Depends(get_db
             raise HTTPException(409, "Đang trong khung giờ yên lặng")
     try:
         access = P.token(p)
-    except Exception:
+    except Exception as exc:
+        health.record(db, p, acc, "send", health.error_status(exc))
+        db.commit()
         raise HTTPException(503, "Cần kiểm tra quyền kết nối kênh trên VPS")
     item = Delivery(
         **lookup,
@@ -450,10 +463,13 @@ def send(cid: str, body: Dispatch, user=Depends(current_user), db=Depends(get_db
             access,
         )
     except P.ProviderError as ex:
+        health.record(db, p, acc, "send", health.error_status(ex))
         item.status = "failed" if 400 <= ex.status < 500 else "unknown"
     except Exception:
+        health.record(db, p, acc, "send", "error")
         item.status = "unknown"
     else:
+        health.record(db, p, acc, "send", "ok")
         item.status = "accepted"
         attach(db, item, c)
     append_receipt(

@@ -33,6 +33,7 @@ from src.corporate.router import router as corp_router
 from src.corporate.seed import ensure_seed as _corp_seed
 from src.corporate.routers import ALL as _corp_routers
 from src.branch.portfolio import router as portfolio_router, RetailOwner, retail_portfolio, require_retail_customer, person_fields
+from src.branch.retail_campaigns import Batch, BatchRequest, crm_phone, dispatch_batch, summary as batch_summary
 from src.branch.ledger import router as integrity_router, digest as revision_digest
 from src.accounts.models import AppUser
 from src.accounts.deps import current_user
@@ -322,11 +323,12 @@ def analytics_charts():
 
 
 @app.get("/api/analytics/campaigns")
-def analytics_campaigns():
+def analytics_campaigns(user=Depends(current_user)):
     session = SessionLocal()
     try:
         interactions = (
             session.query(Interaction)
+            .filter(Interaction.customer_id.in_(retail_portfolio(session,user).with_entities(Customer.customer_id)))
             .order_by(Interaction.date.desc())
             .limit(100)
             .all()
@@ -373,118 +375,32 @@ def outreach_draft(body: DraftRequest):
 @app.get("/api/outreach/phone/{customer_id}")
 def get_customer_phone(customer_id: str, _=Depends(require_retail_customer)):
     """Look up a customer's mobile number from the IdentityGraph."""
-    session = SessionLocal()
-    try:
-        record = (
-            session.query(IdentityGraph)
-            .filter(
-                IdentityGraph.canonical_id == customer_id,
-                IdentityGraph.identifier_type == "mobile",
-            )
-            .first()
-        )
-        if not record:
-            return {"customer_id": customer_id, "phone": None}
-        phone = record.identifier_value
-        # Normalize to E.164 — add +91 if exactly 10 digits (Indian mobile)
-        if phone and not phone.startswith("+"):
-            digits = "".join(c for c in phone if c.isdigit())
-            if len(digits) == 10 and digits[0] in "6789":
-                # Indian mobile: 6xxx–9xxx
-                phone = f"+91{digits}"
-            else:
-                # Landline / unknown format — can't auto-normalize
-                phone = None
-        return {"customer_id": customer_id, "phone": phone}
-    finally:
-        session.close()
-
-
-class SendBatchItem(BaseModel):
-    customer_id: str
-    customer_name: str
-    product_id: str
-    message: str
-    phone_number: str          # E.164, e.g. +919876543210
-    framework: str = "AIDA"
-
-
-class SendBatchRequest(BaseModel):
-    drafts: list[SendBatchItem]
-    sandbox: bool = True                          # True = redirect all to sandbox_number
-    sandbox_number: str = ""                      # override; falls back to config default
-    sender_backend: str | None = None             # override SENDER_BACKEND for this batch
+    with SessionLocal() as db:
+        return {"customer_id": customer_id, "phone": crm_phone(db, customer_id)}
 
 
 @app.post("/api/outreach/send-batch")
-def send_batch(body: SendBatchRequest):
-    """
-    Send a batch of outreach messages (WhatsApp/Twilio/mock).
+def send_batch(body: BatchRequest, user=Depends(current_user), db=Depends(get_db)):
+    return dispatch_batch(db, user, body, body.sender_backend or settings.sender_backend or "mock",
+                          body.sandbox_number.strip() or settings.whatsapp_sandbox_number,
+                          _send_outreach, _sandbox_sessions)
 
-    Sandbox mode: all messages redirect to a single test number.
-    Production mode: messages go to each customer's actual CRM number.
-    Backend can be overridden per-request: whatsapp-web | twilio | mock
-    """
-    effective_sandbox_number = (
-        body.sandbox_number.strip()
-        or settings.whatsapp_sandbox_number
-    )
 
-    # Temporarily override sender backend for this batch if requested
-    original_backend = settings.sender_backend
-    if body.sender_backend:
-        settings.sender_backend = body.sender_backend
-
-    results = []
-    try:
-        for item in body.drafts:
-            phone = effective_sandbox_number if body.sandbox else item.phone_number
-
-            result = _send_outreach(
-                customer_id=item.customer_id,
-                phone_number=phone,
-                message=item.message,
-                product_id=item.product_id,
-                framework_used=item.framework,
-            )
-
-            # Register sandbox session for AI reply routing (queue — one slot per customer)
-            if body.sandbox:
-                queue = _sandbox_sessions.setdefault(effective_sandbox_number, [])
-                # Avoid duplicates if re-sending to same customer
-                if not any(s["customer_id"] == item.customer_id for s in queue):
-                    queue.append({
-                        "customer_id": item.customer_id,
-                        "product_id":  item.product_id,
-                        "message":     item.message,
-                    })
-
-            results.append({
-                "customer_id":    item.customer_id,
-                "customer_name":  item.customer_name,
-                "intended_phone": item.phone_number,
-                "sent_to":        phone,
-                "sandbox":        body.sandbox,
-                **result,
-            })
-    finally:
-        settings.sender_backend = original_backend  # restore
-
-    return {
-        "sent":           len(results),
-        "sandbox":        body.sandbox,
-        "sandbox_number": effective_sandbox_number if body.sandbox else None,
-        "backend":        results[0].get("backend", "mock") if results else "mock",
-        "results":        results,
-    }
+@app.get("/api/outreach/batches/{key}")
+def get_batch(key: str, user=Depends(current_user), db=Depends(get_db)):
+    batch = db.get(Batch, (user.id, key))
+    if not batch:
+        raise HTTPException(404, "Chưa tìm thấy lượt gửi")
+    return batch_summary(batch)
 
 
 @app.get("/api/outreach/campaigns")
-def outreach_campaigns():
+def outreach_campaigns(user=Depends(current_user)):
     session = SessionLocal()
     try:
         rows = (
             session.query(Interaction)
+            .filter(Interaction.customer_id.in_(retail_portfolio(session,user).with_entities(Customer.customer_id)))
             .filter(Interaction.channel.isnot(None))
             .order_by(Interaction.date.desc())
             .limit(50)
@@ -1134,7 +1050,7 @@ async def twilio_webhook(request: Request):
 
 
 @app.get("/api/outreach/pipeline")
-def outreach_pipeline():
+def outreach_pipeline(user=Depends(current_user)):
     """
     Pipeline summary — how many customers are at each stage.
     Used by the dashboard to show the sales funnel.
@@ -1150,6 +1066,7 @@ def outreach_pipeline():
                 func.max(Interaction.date).label("latest")
             )
             .filter(Interaction.channel == "whatsapp")
+            .filter(Interaction.customer_id.in_(retail_portfolio(session,user).with_entities(Customer.customer_id)))
             .group_by(Interaction.customer_id)
             .subquery()
         )
@@ -1178,6 +1095,7 @@ def outreach_pipeline():
                 Interaction.response != None,
                 Interaction.response != "",
             )
+            .filter(Interaction.customer_id.in_(retail_portfolio(session,user).with_entities(Customer.customer_id)))
             .group_by(Interaction.customer_id)
             .subquery()
         )
@@ -1324,7 +1242,7 @@ class CampaignResponse(BaseModel):
     filters_applied: dict
 
 @app.post("/api/campaigns/preview")
-def preview_campaign(req: CampaignRequest):
+def preview_campaign(req: CampaignRequest, user=Depends(current_user)):
     """
     Campaign Builder — score and rank leads for a given product + segment + city.
     Returns ranked leads with conversion probability, life events, and draft messages.
@@ -1341,7 +1259,7 @@ def preview_campaign(req: CampaignRequest):
             raise HTTPException(404, f"Product {req.product_id} not found")
 
         # Build customer query with filters
-        q = session.query(Customer)
+        q = retail_portfolio(session, user)
         if req.segment:
             q = q.filter(Customer.segment == req.segment)
         if req.city:
@@ -1404,7 +1322,7 @@ def preview_campaign(req: CampaignRequest):
             "campaign_id": str(uuid.uuid4())[:8].upper(),
             "total_leads": len(scored_leads),
             "leads": scored_leads,
-            "estimated_conversions": max(1, round(sum(l["conversion_probability"] for l in scored_leads) / 100)),
+            "estimated_conversions": round(sum(l["conversion_probability"] for l in scored_leads) / 100),
             "product_name": product.name,
             "filters_applied": {
                 "product": req.product_id,
@@ -1426,7 +1344,7 @@ class ComposeRequest(BaseModel):
     tone: str = "warm"
 
 @app.post("/api/campaigns/compose")
-def compose_message(req: ComposeRequest):
+def compose_message(req: ComposeRequest, user=Depends(current_user)):
     """
     Generate (or regenerate) an AI outreach message for a single customer.
     Called by Campaign Builder when the RM clicks ✨ Regenerate on a lead card.
@@ -1435,7 +1353,7 @@ def compose_message(req: ComposeRequest):
 
     session = SessionLocal()
     try:
-        customer = session.query(Customer).filter_by(customer_id=req.customer_id).first()
+        customer = retail_portfolio(session,user).filter(Customer.customer_id == req.customer_id).first()
         if not customer:
             raise HTTPException(404, f"Customer {req.customer_id} not found")
 
@@ -1879,16 +1797,24 @@ def get_audit_log(limit: int = Query(50, le=200), customer_id: Optional[str] = N
 
 
 @app.get("/api/outreach/whatsapp-status")
-def whatsapp_status():
+def whatsapp_status(response: Response, user=Depends(current_user)):
     """
     Proxy to the WhatsApp Web JS service to get connection status + QR code.
     The frontend polls this every few seconds while setting up the session.
     """
     import urllib.request, urllib.error, json as _json
     base = settings.whatsapp_service_url.rstrip("/")
+    response.headers["Cache-Control"] = "no-store"
+    path = "/qr" if user.is_admin else "/status"
     try:
-        with urllib.request.urlopen(f"{base}/qr", timeout=3) as resp:
-            return _json.loads(resp.read())
+        with urllib.request.urlopen(base + path, timeout=3) as resp:
+            data = _json.loads(resp.read())
+        state = data.get("state")
+        # An older bridge only supplies the raw pairing secret.
+        if user.is_admin and data.get("qr") and not data.get("qr_image"):
+            state = "BRIDGE_UPDATE_REQUIRED"
+        return {"ready": bool(data.get("ready")), "state": state,
+                "qr_image": data.get("qr_image") if user.is_admin else None}
     except Exception as exc:
         return {"ready": False, "state": "SERVICE_DOWN", "error": str(exc)}
 

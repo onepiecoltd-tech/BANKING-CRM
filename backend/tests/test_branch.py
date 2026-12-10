@@ -218,6 +218,46 @@ class BranchTest(unittest.IsolatedAsyncioTestCase):
         ).json()["id"]
         path = "/api/customers/" + cid
         self.assertEqual((await c.get(path, headers=sh)).status_code, 404)
+        from src.database import Customer, Product
+        from uuid import uuid4
+        with SessionLocal() as db:
+            db.add(Product(product_id="TEST", name="Test", product_type="test"))
+            db.get(Customer, cid).kyc_status = "verified"
+            db.commit()
+        preview = {"product_id": "TEST", "min_conversion_probability": 0}
+        with patch("src.tools.message_tool.draft_outreach_message", return_value={"primary_message": "test"}):
+            for headers, ids in [(ah, [cid]), (sh, [])]:
+                response = await c.post("/api/campaigns/preview", headers=headers, json=preview)
+                self.assertEqual([lead["customer_id"] for lead in response.json()["leads"]], ids)
+            compose = await c.post("/api/campaigns/compose", headers=sh, json={"customer_id": cid, "product_id": "TEST"})
+            self.assertEqual(compose.status_code, 404)
+        body = {"request_id": str(uuid4()), "sender_backend": "mock", "drafts": [{
+            "customer_id": cid, "customer_name": person["name"], "product_id": "TEST",
+            "phone_number": "", "message": "Kiểm thử",
+        }]}
+        self.assertEqual((await c.post("/api/outreach/send-batch", headers=sh, json=body)).status_code, 404)
+        result = (await c.post("/api/outreach/send-batch", headers=ah, json=body)).json()
+        self.assertEqual((result["sent"], result["simulated"]), (0, 1))
+        receipt_url = "/api/outreach/batches/" + body["request_id"]
+        self.assertEqual((await c.get(receipt_url, headers=sh)).status_code, 404)
+        self.assertEqual((await c.get(receipt_url, headers=ah)).json()["simulated"], 1)
+        self.assertEqual((await c.get("/api/channels/health", headers=sh)).status_code, 403)
+        self.assertEqual((await c.get("/api/channels/health", headers=ah)).status_code, 200)
+        from io import BytesIO
+        def bridge(url, **kwargs):
+            if url.endswith("/status"):
+                return BytesIO(b'{"ready":false,"state":"QR_READY"}')
+            return BytesIO(b'{"ready":false,"state":"QR_READY","qr":"fixture-secret","qr_image":"data:image/png;base64,AA=="}')
+        with patch("urllib.request.urlopen", side_effect=bridge) as upstream:
+            for headers, path_suffix in [(sh, "/status"), (ah, "/qr")]:
+                response = await c.get("/api/outreach/whatsapp-status", headers=headers)
+                self.assertTrue(upstream.call_args.args[0].endswith(path_suffix))
+                self.assertNotIn("fixture-secret", response.text)
+                self.assertEqual(bool(response.json()["qr_image"]), headers == ah)
+                self.assertEqual(response.headers["cache-control"], "no-store")
+        with SessionLocal() as db:
+            db.get(Customer, cid).kyc_status = "pending"
+            db.commit()
         old = (await c.get(path, headers=ah)).json()
         self.assertEqual(old["owner_id"], manager)
         resource = "/api/branch/retail/customers/" + cid
